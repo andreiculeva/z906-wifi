@@ -18,9 +18,11 @@ pc/                   mini PC auto-on script + systemd unit
 
 ## Wiring
 
+Detailed printable wiring sheets: [`docs/Z906_DE15_adapter_wiring.pdf`](docs/Z906_DE15_adapter_wiring.pdf) (console ↔ DE-15 breakouts ↔ Atom) and [`docs/Z906_Bluetooth_power_switch_schematic.pdf`](docs/Z906_Bluetooth_power_switch_schematic.pdf) (Bluetooth receiver power switch).
+
 You need one **male** DE-15 for the subwoofer and one **female** DE-15 for the console cable.
 
-**1. Straight through, male ↔ female:** pins 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14 (every pin except 12, 13, 15).
+**1. Straight through, male ↔ female:** pins 1–11. Pin 14 is unused, so leave it unconnected.
 
 **2. Through the Atom:**
 
