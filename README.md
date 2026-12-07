@@ -45,7 +45,7 @@ Notes:
 
 ## 1. Flash the Atom
 
-**Easiest, in the browser:** open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect the Atom by USB, click Connect, and flash `firmware/bin/z906_atom_v1.1.0_full.bin` at address `0x0`.
+**Easiest, in the browser:** open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect the Atom by USB, click Connect, and flash `firmware/bin/z906_atom_v1.1.1_full.bin` at address `0x0`.
 
 **Or with Arduino IDE:** install the "esp32 by Espressif" boards (3.x), select the **M5Atom** board, open `firmware/z906_atom/z906_atom.ino`, and upload. Later updates can go over Wi-Fi: pick the bridge's network port in the IDE. The OTA password is the API key (Settings → API key in the app).
 

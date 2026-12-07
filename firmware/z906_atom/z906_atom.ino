@@ -26,7 +26,7 @@
 #include "wifi_policy.h"
 #include "z906_link.h"
 
-#define FW_VERSION "1.1.0"
+#define FW_VERSION "1.1.1"
 
 // ---- Pins (Atom Lite) -------------------------------------------------------
 static const int PIN_AMP_RX = 32;     // <- amp DE-15 pin 12 (amp TX)      [Grove]
@@ -657,8 +657,10 @@ void setup() {
   WiFi.onEvent(onWifiEvent);
   WiFi.setHostname(cfgName.c_str());
   WiFi.mode(WIFI_STA);
+  // Factory MAC from eFuse: valid before the Wi-Fi driver has started.
+  const uint64_t efuse = ESP.getEfuseMac();
   uint8_t mac[6];
-  WiFi.macAddress(mac);
+  for (int i = 0; i < 6; i++) mac[i] = uint8_t(efuse >> (8 * i));
   char id[8];
   snprintf(id, sizeof id, "%02X%02X%02X", mac[3], mac[4], mac[5]);
   deviceId = id;
