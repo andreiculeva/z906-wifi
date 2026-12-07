@@ -23,6 +23,14 @@ class DeviceStore(context: Context) {
         get() = p.getString("name", "Z906") ?: "Z906"
         set(v) = p.edit().putString("name", v).apply()
 
+    /**
+     * Key most recently sent to a bridge during setup. Kept separately so a
+     * setup whose last step (finding the bridge) fails doesn't lose it.
+     */
+    var pendingKey: String
+        get() = p.getString("pendingKey", "") ?: ""
+        set(v) = p.edit().putString("pendingKey", v).apply()
+
     val configured: Boolean get() = host.isNotEmpty()
 
     fun api(): Z906Api = Z906Api(host, key)

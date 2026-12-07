@@ -401,6 +401,8 @@ class SetupActivity : Activity() {
                 }
                 return@execute
             }
+            // The bridge stores this key once it joins the network: remember it now.
+            store.pendingKey = newKey
             // Follow progress. The bridge's setup network may briefly drop when
             // it changes radio channel to join the router; that's expected.
             val start = System.currentTimeMillis()
@@ -414,6 +416,11 @@ class SetupActivity : Activity() {
                     when (st.state) {
                         "success" -> {
                             resultIp = st.ip
+                            // Joined: from now on this key is the bridge's key. Save it (and the
+                            // address it reported) before trying to find it on the home network.
+                            store.key = newKey
+                            if (st.id.isNotEmpty()) store.id = st.id
+                            if (st.ip.isNotEmpty()) store.host = st.ip
                             main.post { if (gen == generation) findOnHomeNetwork() }
                             return@execute
                         }
@@ -554,9 +561,20 @@ class SetupActivity : Activity() {
         waiting("Connecting", "Checking the bridge at $host…")
         val gen = generation
         io.execute {
+            var usedKey = key
             val result: Pair<Z906Info?, String?> = try {
                 val info = Z906Api(host, key).info()
-                if (info.hasKey) Z906Api(host, key).state()  // throws 401 if the key is wrong
+                if (info.hasKey) {
+                    try {
+                        Z906Api(host, key).state()  // throws 401 if the key is wrong
+                    } catch (e: ApiException) {
+                        // A setup that didn't finish may have left the right key here.
+                        val pending = store.pendingKey
+                        if (e.code != 401 || pending.isEmpty() || pending == key) throw e
+                        Z906Api(host, pending).state()
+                        usedKey = pending
+                    }
+                }
                 Pair(info, null)
             } catch (e: ApiException) {
                 Pair(null, if (e.code == 401) "key" else e.message)
@@ -569,7 +587,7 @@ class SetupActivity : Activity() {
                 when {
                     info != null -> {
                         store.host = host
-                        store.key = key
+                        store.key = usedKey
                         store.id = info.id
                         targetSsid = info.ssid
                         showDone()
