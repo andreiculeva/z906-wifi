@@ -2,9 +2,6 @@ package com.z906.remote
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -94,29 +91,6 @@ class SettingsActivity : Activity() {
             finish()
         }, top = 4)
 
-        // Security
-        c.put(section("API key"))
-        c.put(ui.card(
-            ui.text("The key protects the bridge from other devices on your network. " +
-                "The mini PC script and the web page ask for it.", 14f, Ui.MUTED),
-            ui.row().apply {
-                setPadding(0, ui.dp(10), 0, 0)
-                addView(ui.button("Show") {
-                    AlertDialog.Builder(this@SettingsActivity)
-                        .setTitle("API key")
-                        .setMessage(store.key.ifEmpty { "(none)" })
-                        .setPositiveButton("OK", null)
-                        .show()
-                }, ui.weight())
-                addView(View(this@SettingsActivity), LinearLayout.LayoutParams(ui.dp(8), 1))
-                addView(ui.button("Copy") {
-                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("Z906 API key", store.key))
-                    toast("Copied")
-                }, ui.weight())
-            },
-        ))
-
         // Danger zone
         c.put(section("Reset"))
         c.put(ui.danger("Remove bridge from this phone") {
@@ -126,7 +100,7 @@ class SettingsActivity : Activity() {
             }
         })
         c.put(ui.danger("Factory reset the bridge") {
-            confirm("Factory reset?", "The bridge forgets its Wi-Fi, name, key and settings, and you'll need to set it up again.") {
+            confirm("Factory reset?", "The bridge forgets its Wi-Fi, name and settings, and you'll need to set it up again.") {
                 io.execute {
                     try { store.api().factoryReset() } catch (_: Exception) {}
                     main.post {

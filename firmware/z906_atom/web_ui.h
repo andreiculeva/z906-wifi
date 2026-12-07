@@ -29,14 +29,12 @@ label{display:block;margin:8px 0 2px}
 <div class="card"><label>Subwoofer <b id="sv"></b></label><input id="sub" type="range" min="0" max="43" style="width:100%">
 <label>Center <b id="cv"></b></label><input id="center" type="range" min="0" max="43" style="width:100%">
 <label>Rear <b id="rv"></b></label><input id="rear" type="range" min="0" max="43" style="width:100%"></div>
+<p class="mut" style="text-align:center"><a href="/update" style="color:#8a939e">Firmware update</a></p>
 </main><script>
 const IN=["5.1 3.5mm","RCA","Optical 1","Optical 2","Coax","AUX"],FX=[["3d","3D"],["21","2.1"],["41","4.1"],["none","Off"]];
-let key="";try{key=localStorage.getItem("z906key")||""}catch(e){}
 let st=null,drag=0;
 const $=id=>document.getElementById(id);
-async function api(p){const r=await fetch(p+(p.includes("?")?"&":"?")+"key="+encodeURIComponent(key));
- if(r.status==401){key=prompt("API key")||"";try{localStorage.setItem("z906key",key)}catch(e){}return}
- st=await r.json();render()}
+async function api(p){try{st=await (await fetch(p)).json();render()}catch(e){$("info").textContent="bridge not reachable"}}
 IN.forEach((n,i)=>{const b=document.createElement("button");b.textContent=n;b.onclick=()=>api("/api/input?value="+(i+1));$("inputs").append(b)});
 FX.forEach(([v,n],i)=>{const b=document.createElement("button");b.textContent=n;b.onclick=()=>api("/api/effect?value="+v);$("effects").append(b)});
 $("pwr").onclick=()=>api("/api/power?on=toggle");
@@ -113,4 +111,27 @@ async function poll(t0){
  }catch(e){if(Date.now()-t0>40000){$("go").disabled=false;return msg("Lost contact. If the light stops blinking purple, it worked: rejoin your Wi-Fi and open http://z906.local","err")}}
  setTimeout(()=>poll(t0),1000)}
 scan(false);
+</script></body></html>)HTML";
+
+
+static const char UPDATE_UI[] PROGMEM = R"HTML(<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Z906 firmware update</title>
+<style>body{font-family:system-ui,sans-serif;background:#111418;color:#e8eaed;max-width:460px;margin:auto;padding:16px}
+input,button{width:100%;padding:12px;margin:8px 0;font-size:16px;border-radius:10px;border:0}
+button{background:#4fc3f7;color:#000;font-weight:600}progress{width:100%;height:18px}.mut{color:#8a939e}</style></head><body>
+<h2>Firmware update</h2>
+<p class="mut">Choose <b>z906_atom_vX.Y.Z_ota.bin</b> (not the _full file). The speakers keep working; the bridge restarts when done.</p>
+<input type="file" id="f" accept=".bin"><button id="go">Upload</button>
+<progress id="p" max="100" value="0"></progress><p id="m" class="mut"></p>
+<script>
+const $=id=>document.getElementById(id);
+$("go").onclick=()=>{const f=$("f").files[0];if(!f)return $("m").textContent="Choose a file first.";
+ if(/_full/.test(f.name))return $("m").textContent="That is the full image for USB flashing. Use the _ota.bin file.";
+ const x=new XMLHttpRequest(),d=new FormData();d.append("firmware",f,f.name);
+ x.upload.onprogress=e=>{if(e.lengthComputable)$("p").value=e.loaded/e.total*100};
+ x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch(e){}
+  $("m").textContent=j.ok?"Done. The bridge is restarting; reopen the app in 15 seconds.":"Failed: "+(j.error||x.status)};
+ x.onerror=()=>$("m").textContent="Upload failed (connection lost).";
+ $("go").disabled=true;$("m").textContent="Uploading…";x.open("POST","/update");x.send(d)};
 </script></body></html>)HTML";

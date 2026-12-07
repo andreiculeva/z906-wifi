@@ -11,7 +11,7 @@ Windows: pip install pycaw comtypes
 
 Examples:
   python3 z906_autoon.py --host z906.local --input 3
-  python3 z906_autoon.py --host 192.168.1.50 --key mysecret --card 1
+  python3 z906_autoon.py --host 192.168.1.90 --card 1
 """
 import argparse
 import glob
@@ -54,18 +54,14 @@ def make_windows_detector(threshold):
 
 # ---------------------------------------------------------------- bridge API
 class Bridge:
-    def __init__(self, host, key):
+    def __init__(self, host):
         self.base = host if host.startswith("http") else f"http://{host}"
-        self.key = key
 
     def call(self, path, **params):
         url = self.base.rstrip("/") + path
         if params:
             url += "?" + urllib.parse.urlencode(params)
-        req = urllib.request.Request(url)
-        if self.key:
-            req.add_header("X-Api-Key", self.key)
-        with urllib.request.urlopen(req, timeout=5) as r:
+        with urllib.request.urlopen(url, timeout=5) as r:
             return json.load(r)
 
 
@@ -76,7 +72,6 @@ def log(msg):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--host", default="z906.local", help="bridge address (default z906.local)")
-    ap.add_argument("--key", default="", help="API key, if you set one")
     ap.add_argument("--input", type=int, choices=range(1, 7), help="input to select when switching on "
                     "(1=5.1 3.5mm, 2=RCA, 3=Optical 1, 4=Optical 2, 5=Coax, 6=AUX)")
     ap.add_argument("--card", type=int, help="Linux: only watch this ALSA card number (see aplay -l)")
@@ -89,7 +84,7 @@ def main():
     else:
         playing = lambda: linux_playing(args.card)  # noqa: E731
 
-    bridge = Bridge(args.host, args.key)
+    bridge = Bridge(args.host)
     log(f"watching audio output, bridge at {bridge.base}")
     was_playing = False
 

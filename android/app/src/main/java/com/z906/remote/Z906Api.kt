@@ -60,7 +60,7 @@ data class Z906State(
     }
 }
 
-/** GET /api/info: identity and Wi-Fi details (no key needed). */
+/** GET /api/info: identity and Wi-Fi details. */
 data class Z906Info(
     val id: String,
     val name: String,
@@ -70,7 +70,6 @@ data class Z906Info(
     val ip: String,
     val rssi: Int,
     val setupNetwork: Boolean,
-    val hasKey: Boolean,
 ) {
     companion object {
         fun fromJson(j: JSONObject) = Z906Info(
@@ -82,7 +81,6 @@ data class Z906Info(
             ip = j.optString("ip"),
             rssi = j.optInt("rssi"),
             setupNetwork = j.optBoolean("setupNetwork"),
-            hasKey = j.optBoolean("hasKey"),
         )
     }
 }
@@ -100,7 +98,6 @@ class ApiException(message: String, val code: Int = 0) : IOException(message)
  */
 class Z906Api(
     private val host: String,
-    private val key: String,
     private val network: Network? = null,
 ) {
     // ---- Speakers
@@ -132,8 +129,8 @@ class Z906Api(
         }
     }
 
-    fun provision(ssid: String, pass: String, newKey: String, name: String? = null) {
-        val params = mutableListOf("ssid" to ssid, "pass" to pass, "key" to newKey)
+    fun provision(ssid: String, pass: String, name: String? = null) {
+        val params = mutableListOf("ssid" to ssid, "pass" to pass)
         if (name != null) params += "name" to name
         post("/api/provision", *params.toTypedArray())
     }
@@ -162,7 +159,6 @@ class Z906Api(
             conn.readTimeout = 5000
             conn.useCaches = false
             conn.requestMethod = if (post) "POST" else "GET"
-            if (key.isNotEmpty()) conn.setRequestProperty("X-Api-Key", key)
             if (post) {
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
@@ -173,10 +169,7 @@ class Z906Api(
                 ?.bufferedReader()?.use { it.readText() } ?: ""
             if (code in 200..299) return JSONObject(body)
             val msg = try { JSONObject(body).optString("error") } catch (e: Exception) { "" }
-            throw when (code) {
-                401 -> ApiException("Wrong or missing API key", code)
-                else -> ApiException(msg.ifEmpty { "The bridge answered HTTP $code" }, code)
-            }
+            throw ApiException(msg.ifEmpty { "The bridge answered HTTP $code" }, code)
         } finally {
             conn.disconnect()
         }

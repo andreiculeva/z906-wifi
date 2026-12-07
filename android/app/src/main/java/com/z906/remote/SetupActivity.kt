@@ -50,7 +50,6 @@ class SetupActivity : Activity() {
     private var deviceId = ""
     private var networks: List<WifiNetwork> = emptyList()
     private var targetSsid = ""
-    private var newKey = ""
     private var resultIp = ""
     private var checkWifiSettingsOnResume = false
     private var generation = 0  // invalidates background loops of earlier screens
@@ -217,7 +216,7 @@ class SetupActivity : Activity() {
                     val caps = cm.getNetworkCapabilities(n) ?: continue
                     if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue
                     try {
-                        Z906Api(Z906Api.SETUP_HOST, "", n).info()
+                        Z906Api(Z906Api.SETUP_HOST, n).info()
                         found = n
                         break
                     } catch (_: Exception) {}
@@ -239,7 +238,7 @@ class SetupActivity : Activity() {
 
     // ------------------------------------------------------------------ 2. choose network
 
-    private fun setupApi() = Z906Api(Z906Api.SETUP_HOST, "", setupNetwork)
+    private fun setupApi() = Z906Api(Z906Api.SETUP_HOST, setupNetwork)
 
     private fun loadDeviceInfo() {
         waiting("Connected to the bridge", "Reading its details…")
@@ -374,7 +373,6 @@ class SetupActivity : Activity() {
     private fun startProvisioning(ssid: String, pass: String, secure: Boolean) {
         targetSsid = ssid
         resultIp = ""
-        newKey = DeviceStore.newKey()
         waiting("Connecting to $ssid", "The bridge is joining your Wi-Fi. This can take up to 30 seconds.", cancel = false)
         val gen = generation
         io.execute {
@@ -383,7 +381,7 @@ class SetupActivity : Activity() {
             var sendError: String? = null
             for (attempt in 0 until 3) {
                 try {
-                    setupApi().provision(ssid, pass, newKey)
+                    setupApi().provision(ssid, pass)
                     sent = true
                     break
                 } catch (e: ApiException) {
@@ -401,8 +399,6 @@ class SetupActivity : Activity() {
                 }
                 return@execute
             }
-            // The bridge stores this key once it joins the network: remember it now.
-            store.pendingKey = newKey
             // Follow progress. The bridge's setup network may briefly drop when
             // it changes radio channel to join the router; that's expected.
             val start = System.currentTimeMillis()
@@ -416,9 +412,8 @@ class SetupActivity : Activity() {
                     when (st.state) {
                         "success" -> {
                             resultIp = st.ip
-                            // Joined: from now on this key is the bridge's key. Save it (and the
-                            // address it reported) before trying to find it on the home network.
-                            store.key = newKey
+                            // Joined: save its identity and the address it reported right away,
+                            // so the app works even if the search below fails.
                             if (st.id.isNotEmpty()) store.id = st.id
                             if (st.ip.isNotEmpty()) store.host = st.ip
                             main.post { if (gen == generation) findOnHomeNetwork() }
@@ -450,7 +445,6 @@ class SetupActivity : Activity() {
             finished = true
             discovery.stop()
             store.host = host
-            store.key = newKey
             store.id = deviceId
             showDone()
         }
@@ -467,7 +461,7 @@ class SetupActivity : Activity() {
             while (System.currentTimeMillis() < deadline && !finished && gen == generation) {
                 if (resultIp.isNotEmpty()) {
                     try {
-                        val i = Z906Api(resultIp, newKey).info()
+                        val i = Z906Api(resultIp).info()
                         if (deviceId.isEmpty() || i.id.equals(deviceId, ignoreCase = true)) {
                             main.post { success(resultIp) }
                             return@execute
@@ -500,7 +494,7 @@ class SetupActivity : Activity() {
                     "• If the bridge's light still blinks purple, the Wi-Fi details were not accepted: start over.",
                 15f, Ui.MUTED), top = 8)
             c.put(ui.primary("Search again") { findOnHomeNetwork() }, top = 20)
-            c.put(ui.button("Enter its IP address") { askAddress(newKey) }, top = 10)
+            c.put(ui.button("Enter its IP address") { askAddress() }, top = 10)
             c.put(ui.button("Start over") { showIntro() }, top = 10)
         }
     }
@@ -529,17 +523,17 @@ class SetupActivity : Activity() {
                     c.put(ui.text("Make sure the phone and the bridge are on the same Wi-Fi network. " +
                         "If the bridge's light blinks purple, it needs to be set up first.", 15f, Ui.MUTED), top = 8)
                     c.put(ui.primary("Search again") { showFind() }, top = 20)
-                    c.put(ui.button("Enter its IP address") { askAddress(store.key) }, top = 10)
+                    c.put(ui.button("Enter its IP address") { askAddress() }, top = 10)
                     c.put(ui.button("Set up a new bridge") { showIntro() }, top = 10)
                 }
             } else {
                 deviceId = f.id
-                connectExisting(f.host, store.key)
+                connectExisting(f.host)
             }
         }
     }
 
-    private fun askAddress(key: String) {
+    private fun askAddress() {
         val field = ui.field("e.g. 192.168.1.50")
         AlertDialog.Builder(this)
             .setTitle("Bridge address")
@@ -550,75 +544,40 @@ class SetupActivity : Activity() {
             })
             .setPositiveButton("Connect") { _, _ ->
                 val h = field.text.toString().trim()
-                if (h.isNotEmpty()) connectExisting(h, key)
+                if (h.isNotEmpty()) connectExisting(h)
             }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
-    /** Check a bridge at [host]; ask for the API key if it needs one we don't have. */
-    private fun connectExisting(host: String, key: String) {
+    /** Check that a bridge answers at [host], then use it. */
+    private fun connectExisting(host: String) {
         waiting("Connecting", "Checking the bridge at $host…")
         val gen = generation
         io.execute {
-            var usedKey = key
             val result: Pair<Z906Info?, String?> = try {
-                val info = Z906Api(host, key).info()
-                if (info.hasKey) {
-                    try {
-                        Z906Api(host, key).state()  // throws 401 if the key is wrong
-                    } catch (e: ApiException) {
-                        // A setup that didn't finish may have left the right key here.
-                        val pending = store.pendingKey
-                        if (e.code != 401 || pending.isEmpty() || pending == key) throw e
-                        Z906Api(host, pending).state()
-                        usedKey = pending
-                    }
-                }
-                Pair(info, null)
-            } catch (e: ApiException) {
-                Pair(null, if (e.code == 401) "key" else e.message)
+                Pair(Z906Api(host).info(), null)
             } catch (e: Exception) {
                 Pair(null, e.message ?: "No answer")
             }
             main.post {
                 if (gen != generation) return@post
                 val (info, err) = result
-                when {
-                    info != null -> {
-                        store.host = host
-                        store.key = usedKey
-                        store.id = info.id
-                        targetSsid = info.ssid
-                        showDone()
-                    }
-                    err == "key" -> askKey(host)
-                    else -> {
-                        AlertDialog.Builder(this)
-                            .setTitle("Couldn't connect")
-                            .setMessage("No bridge answered at $host ($err).")
-                            .setPositiveButton("OK", null)
-                            .show()
-                        showIntro()
-                    }
+                if (info != null) {
+                    store.host = host
+                    store.id = info.id
+                    targetSsid = info.ssid
+                    showDone()
+                } else {
+                    AlertDialog.Builder(this)
+                        .setTitle("Couldn't connect")
+                        .setMessage("No bridge answered at $host ($err).\n\nCheck the address, and that this phone is on the same home network (not mobile data or a VPN).")
+                        .setPositiveButton("OK", null)
+                        .show()
+                    showIntro()
                 }
             }
         }
-    }
-
-    private fun askKey(host: String) {
-        val field = ui.field("API key", password = true)
-        AlertDialog.Builder(this)
-            .setTitle("API key needed")
-            .setMessage("This bridge is protected with an API key. Enter it (Settings → API key on the phone that set it up). " +
-                "Or set the bridge up again with this phone: hold its button for 5 seconds, then choose Start.")
-            .setView(LinearLayout(this).apply {
-                setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0)
-                addView(field, ui.matchWidth())
-            })
-            .setPositiveButton("Connect") { _, _ -> connectExisting(host, field.text.toString().trim()) }
-            .setNegativeButton("Set up again") { _, _ -> showIntro() }
-            .show()
     }
 
     private fun openControls() {

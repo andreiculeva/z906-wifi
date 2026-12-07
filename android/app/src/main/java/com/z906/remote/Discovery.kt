@@ -1,22 +1,39 @@
 package com.z906.remote
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONObject
 
 /**
- * Finds bridges on the local network with mDNS / DNS-SD (service _z906._tcp).
+ * Finds bridges on the local network. First with mDNS / DNS-SD (service
+ * _z906._tcp); if that finds nothing within [SCAN_AFTER_MS], it also asks every
+ * address of the phone's /24 subnet for /api/info. The scan covers routers
+ * that don't pass mDNS between their 2.4 GHz and 5 GHz networks.
  * If [wantId] is set, only that bridge is accepted. Results arrive on the main thread.
  */
 class Discovery(context: Context) {
     data class Found(val host: String, val id: String)
 
+    companion object {
+        const val SCAN_AFTER_MS = 3000L
+    }
+
     private val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
+    private val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    private var scanStop: AtomicBoolean? = null
     private val main = Handler(Looper.getMainLooper())
     private val resolveQueue = ArrayDeque<NsdServiceInfo>()
     private var resolving = false
@@ -60,10 +77,69 @@ class Discovery(context: Context) {
             finish(null)
             return
         }
+        main.postDelayed({ if (!done) startScan() }, SCAN_AFTER_MS)
         main.postDelayed({ if (!done) finish(null) }, timeoutMs)
     }
 
+    // ---- Fallback: probe every address of the phone's subnet ----------------
+
+    private fun startScan() {
+        val prefix = subnetPrefix() ?: return
+        val stop = AtomicBoolean(false)
+        scanStop = stop
+        val want = wantId
+        Thread {
+            val pool = Executors.newFixedThreadPool(48)
+            for (i in 1..254) {
+                pool.execute {
+                    if (stop.get()) return@execute
+                    val ip = "$prefix$i"
+                    val id = probe(ip) ?: return@execute
+                    if (want == null || want == id) {
+                        if (stop.compareAndSet(false, true)) main.post { finish(Found(ip, id)) }
+                    }
+                }
+            }
+            pool.shutdown()
+            pool.awaitTermination(20, TimeUnit.SECONDS)
+        }.start()
+    }
+
+    /** "192.168.1." for the phone's current Wi-Fi network, or null. */
+    private fun subnetPrefix(): String? {
+        @Suppress("DEPRECATION")
+        val networks = cm.allNetworks
+        for (n in networks) {
+            val caps = cm.getNetworkCapabilities(n) ?: continue
+            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+            val lp = cm.getLinkProperties(n) ?: continue
+            val v4 = lp.linkAddresses.map { it.address }.firstOrNull { it is Inet4Address } ?: continue
+            val b = v4.address
+            return "${b[0].toInt() and 255}.${b[1].toInt() and 255}.${b[2].toInt() and 255}."
+        }
+        return null
+    }
+
+    /** Returns the bridge id if a Z906 bridge answers at [ip]. */
+    private fun probe(ip: String): String? = try {
+        val conn = URL("http://$ip/api/info").openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 700
+            conn.readTimeout = 1500
+            if (conn.responseCode != 200) null else {
+                val j = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                if (j.has("setupSsid") && j.has("id")) j.optString("id").uppercase() else null
+            }
+        } finally {
+            conn.disconnect()
+        }
+    } catch (_: Exception) {
+        null
+    }
+
     fun stop() {
+        scanStop?.set(true)
         val l = listener ?: return
         listener = null
         try { nsd.stopServiceDiscovery(l) } catch (_: Exception) {}

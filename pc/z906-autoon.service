@@ -1,14 +1,14 @@
 # Linux: run the auto-on script in the background for your user.
 #   mkdir -p ~/.config/systemd/user
 #   cp z906-autoon.service ~/.config/systemd/user/
-#   (edit ExecStart below: path, --host, --key from the app, --input)
+#   (edit ExecStart below: path, --host, --input)
 #   systemctl --user daemon-reload
 #   systemctl --user enable --now z906-autoon
 [Unit]
 Description=Switch the Logitech Z906 on when audio plays
 
 [Service]
-ExecStart=/usr/bin/python3 %h/z906-wifi/pc/z906_autoon.py --host z906.local --key YOUR_API_KEY --input 3
+ExecStart=/usr/bin/python3 %h/z906-wifi/pc/z906_autoon.py --host z906.local --input 3
 Restart=always
 RestartSec=5
 

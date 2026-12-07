@@ -38,7 +38,7 @@ You need one **male** DE-15 for the subwoofer and one **female** DE-15 for the c
 
 **3. Power:** a 5 V USB-C phone charger into the Atom. **Do not connect pin 11 to the Atom.**
 
-All six signals use the Atom's 2.54 mm header (firmware 1.1.2 or newer). The Grove port (G26, G32, 5V, GND) is reserved for the Bluetooth receiver power switch.
+All six signals use the Atom's 2.54 mm header (firmware 1.1.2 or newer; current release 1.2.0). The Grove port (G26, G32, 5V, GND) is reserved for the Bluetooth receiver power switch.
 
 Notes:
 - Pin 15 is the console's "I'm on, power the speakers" signal. The Atom reads it from the console and drives it to the amp, which is how it can switch the speakers on or off by itself. Don't tie it to GND: that keeps the amplifier powered all the time, so it heats up.
@@ -47,9 +47,13 @@ Notes:
 
 ## 1. Flash the Atom
 
-**Easiest, in the browser:** open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect the Atom by USB, click Connect, and flash `firmware/bin/z906_atom_v1.1.2_full.bin` at address `0x0`.
+**Easiest, in the browser:** open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect the Atom by USB, click Connect, and flash `firmware/bin/z906_atom_v1.2.0_full.bin` at address `0x0`.
 
-**Or with Arduino IDE:** install the "esp32 by Espressif" boards (3.x), select the **M5Atom** board, open `firmware/z906_atom/z906_atom.ino`, and upload. Later updates can go over Wi-Fi: pick the bridge's network port in the IDE. The OTA password is the API key (Settings → API key in the app).
+**Or with Arduino IDE:** install the "esp32 by Espressif" boards (3.x), select the **M5Atom** board and **Tools → Partition Scheme → Minimal SPIFFS (1.9MB APP with OTA)**, open `firmware/z906_atom/z906_atom.ino`, and upload.
+
+**Later updates over Wi-Fi (firmware 1.2.0 or newer):** open `http://<bridge-ip>/update` in any browser on your network and upload `firmware/bin/z906_atom_vX.Y.Z_ota.bin`. The speakers keep working; the bridge restarts when done. Arduino IDE's network port also works (password `z906`).
+
+Upgrading from 1.1.x: flash over USB once, since 1.2.0 changes the flash layout to make Wi-Fi updates possible. The `_full` image erases the saved Wi-Fi (set it up again in the app); flashing the four parts listed in `firmware/bin/README.md` at their addresses keeps it.
 
 ## 2. Install the app and set up
 
@@ -63,7 +67,7 @@ Then open the app and tap **Start**:
 4. Enter the password. The bridge tries it and the app shows the result: if the password is wrong or the network can't be found, you get a clear message and can try again.
 5. Your phone returns to your Wi-Fi, finds the bridge there, and you're done.
 
-The app also creates a random **API key** during setup, so other devices on your network can't control the speakers. You'll find it in Settings → API key; the web page and the PC script need it.
+There's no password or API key: anything on your home network can control the speakers, like most smart speakers.
 
 **No app?** Join the `Z906-Setup-XXXX` network from any phone or laptop (password `z906setup`). A setup page opens with the same network list.
 
@@ -77,7 +81,8 @@ The app also creates a random **API key** during setup, so other devices on your
 | New router or new Wi-Fi password | After 2 minutes without Wi-Fi the setup network opens: run the setup again in the app (Settings → Change Wi-Fi network, or Start on a fresh install). |
 | Moving it to another network on purpose | App: Settings → **Change Wi-Fi network**. The bridge stays on the current network until the new one works; if the new one fails, it goes back to the old one. |
 | IP address changes (router reboot, DHCP) | The app finds the bridge again automatically by its ID. |
-| Phone reinstalled | App → "It's already on my Wi-Fi". It finds the bridge and asks for the API key. |
+| Phone reinstalled | App → "It's already on my Wi-Fi". It finds the bridge by itself. |
+| Phone on the 5 GHz network, bridge on 2.4 GHz | Works, as long as both bands are the same home network (same 192.168.x.y range). Many routers don't pass the bridge's name announcement (mDNS) between bands, so the app also scans the network's addresses directly. |
 
 **Button on the Atom:** short press = speakers on/off · hold 5 s = open the setup network for 10 minutes, keeping the current Wi-Fi · hold 15 s = factory reset (forgets everything).
 
@@ -90,13 +95,13 @@ The app needs to reach the bridge. Install Tailscale on the phone and the mini P
 ## Mini PC: switch on when audio plays
 
 ```bash
-python3 pc/z906_autoon.py --host z906.local --key YOUR_API_KEY --input 3      # 3 = Optical 1
+python3 pc/z906_autoon.py --host 192.168.1.90 --input 3      # bridge's IP; 3 = Optical 1
 ```
 
-- **Linux:** needs nothing extra. Use `--card N` (from `aplay -l`) to watch only the output that feeds the Z906. `pc/z906-autoon.service` runs it at login (edit the key and input in it first).
+- **Linux:** needs nothing extra. Use `--card N` (from `aplay -l`) to watch only the output that feeds the Z906. `pc/z906-autoon.service` runs it at login (edit the address and input in it first).
 - **Windows:** `pip install pycaw comtypes` first.
 
-The script switches the speakers on when playback **starts**. The bridge switches them off after the auto-off time (default 30 min of silence, set in the app). If you set the bridge up again later, it gets a new API key: update the script with it.
+The script switches the speakers on when playback **starts**. The bridge switches them off after the auto-off time (default 30 min of silence, set in the app).
 
 ## How power behaves
 
@@ -111,7 +116,7 @@ The script switches the speakers on when playback **starts**. The bridge switche
 
 ## HTTP API
 
-Every speaker call returns the full state as JSON. Send the API key as the `X-Api-Key` header or a `key=` parameter.
+Every speaker call returns the full state as JSON. No authentication.
 
 | Call | Notes |
 |---|---|
@@ -123,13 +128,14 @@ Every speaker call returns the full state as JSON. Send the API key as the `X-Ap
 | `/api/input?value=3` | 1 = 5.1 3.5 mm, 2 = RCA, 3 = Optical 1, 4 = Optical 2, 5 = Coax, 6 = AUX |
 | `/api/effect?value=3d\|21\|41\|none` | |
 | `/api/temp` | asks for amp temperatures and input level (shown on the next poll) |
-| `POST /api/config` `autoOff=30&name=…&token=…` | autoOff 0 = never |
-| `GET /api/info` | ID, name, firmware, Wi-Fi, IP (no key needed) |
+| `POST /api/config` `autoOff=30&name=…` | autoOff 0 = never |
+| `GET /api/info` | ID, name, firmware, Wi-Fi, IP |
 | `GET /api/wifi/scan[?refresh=1]` | networks the bridge sees; `scanning:true` means ask again in a second |
-| `POST /api/provision` `ssid=…&pass=…&key=…` | try a new network (no key needed on the setup network) |
+| `POST /api/provision` `ssid=…&pass=…` | try a new network |
 | `GET /api/provision/status` | `connecting` / `success` (+ `ip`) / `failed` (+ `reason`) |
 | `POST /api/wifi/setup` | open the setup network for 10 min |
 | `POST /api/factory-reset` | |
+| `GET/POST /update` | firmware update page / upload |
 
 Over USB serial at 115200 baud, the Atom also accepts `on`, `off`, `toggle`, `vol 20`, `vol +2`, `input 3`, `mute on`, `state`, `info` and `setup`.
 

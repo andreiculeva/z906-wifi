@@ -135,10 +135,6 @@ class MainActivity : Activity() {
     }
 
     private fun onError(e: Exception, quiet: Boolean) {
-        if (e is ApiException && e.code == 401) {
-            showOffline("The bridge rejected this phone's API key. Set it up again from Settings, or enter the key there.")
-            return
-        }
         if (!quiet) Toast.makeText(this, "Couldn't reach the Z906", Toast.LENGTH_SHORT).show()
         if (failures < 2) return
         showOffline("Can't reach the Z906 at ${store.host}.\nLooking for it on your network…")

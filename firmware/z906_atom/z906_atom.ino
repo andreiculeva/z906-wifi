@@ -8,7 +8,8 @@
 //   * opens its own "Z906-Setup-XXXX" network whenever it has no working
 //     Wi-Fi, so the app can (re)configure it
 //
-// Board: "M5Atom" (or "ESP32 Dev Module"), Arduino-ESP32 core 3.x.
+// Board: "M5Atom", Arduino-ESP32 core 3.x, Tools > Partition Scheme:
+// "Minimal SPIFFS (1.9MB APP with OTA)". Updates over Wi-Fi need its two app slots.
 // See README.md for wiring.
 
 #include <Arduino.h>
@@ -16,6 +17,7 @@
 #include <DNSServer.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
+#include <Update.h>
 #include <WebServer.h>
 #include <WiFi.h>
 
@@ -26,7 +28,7 @@
 #include "wifi_policy.h"
 #include "z906_link.h"
 
-#define FW_VERSION "1.1.2"
+#define FW_VERSION "1.2.0"
 
 // ---- Pins (Atom Lite) -------------------------------------------------------
 // All six DE-15 signals use the Atom Lite's 2.54 mm header. The Grove port
@@ -63,7 +65,7 @@ static WebServer server(80);
 static DNSServer dns;
 
 // Saved configuration.
-static String cfgSsid, cfgPass, cfgToken, cfgName;
+static String cfgSsid, cfgPass, cfgName;
 static uint32_t cfgAutoOff = 30;
 
 // Wi-Fi.
@@ -71,7 +73,7 @@ static z906::WifiPolicy wifiPolicy;
 static String deviceId;   // last 6 hex digits of the MAC, e.g. "A1B2C3"
 static String apSsid;     // "Z906-Setup-B2C3"
 static bool apActive = false;
-static String pendSsid, pendPass, pendToken, pendName;
+static String pendSsid, pendPass, pendName;
 static volatile uint32_t gotIpCount = 0;
 static volatile uint32_t disconnectCount = 0;
 static volatile int lastDisconnectReason = 0;
@@ -111,7 +113,6 @@ static void loadConfig() {
   prefs.begin("z906", true);
   cfgSsid = prefs.getString("ssid", "");
   cfgPass = prefs.getString("pass", "");
-  cfgToken = prefs.getString("token", "");
   cfgName = prefs.getString("name", "z906");
   cfgAutoOff = prefs.getUInt("autooff", 30);
   prefs.end();
@@ -121,7 +122,7 @@ static void saveConfig() {
   prefs.begin("z906", false);
   prefs.putString("ssid", cfgSsid);
   prefs.putString("pass", cfgPass);
-  prefs.putString("token", cfgToken);
+  prefs.remove("token");  // API keys were removed in 1.2.0
   prefs.putString("name", cfgName);
   prefs.putUInt("autooff", cfgAutoOff);
   prefs.end();
@@ -229,8 +230,7 @@ static String infoJson() {
              ",\"ip\":\"" + (WiFi.isConnected() ? WiFi.localIP().toString() : String("")) +
              "\",\"rssi\":" + String(WiFi.isConnected() ? WiFi.RSSI() : 0) +
              ",\"setupNetwork\":" + (apActive ? "true" : "false") +
-             ",\"setupSsid\":\"" + apSsid + "\",\"hasKey\":" +
-             (cfgToken.isEmpty() ? "false" : "true") + ",\"mac\":\"" + WiFi.macAddress() + "\"}";
+             ",\"setupSsid\":\"" + apSsid + "\",\"mac\":\"" + WiFi.macAddress() + "\"}";
   return j;
 }
 
@@ -239,19 +239,6 @@ static bool viaSetupNetwork() {
   return apActive && server.client().localIP() == WiFi.softAPIP();
 }
 
-static bool authorized() {
-  if (cfgToken.isEmpty()) return true;
-  if (server.header("X-Api-Key") == cfgToken) return true;
-  if (server.arg("key") == cfgToken) return true;
-  server.send(401, "application/json", "{\"error\":\"unauthorized\"}");
-  return false;
-}
-
-// Wi-Fi setup calls are allowed without the key from the setup network
-// (you need to be next to the device and know its setup password).
-static bool authorizedForSetup() {
-  return viaSetupNetwork() || authorized();
-}
 
 static void sendJson(const String& body, int code = 200) {
   server.sendHeader("Cache-Control", "no-store");
@@ -270,7 +257,6 @@ static bool argBool(const String& v) {
 
 // ---- Speaker API ---------------------------------------------------------------
 static void apiPower() {
-  if (!authorized()) return;
   const String on = server.arg("on");
   {
     LinkLock lock;
@@ -282,7 +268,6 @@ static void apiPower() {
 }
 
 static void apiLevel(char ch) {
-  if (!authorized()) return;
   if (!server.hasArg("value") && !server.hasArg("delta")) return badRequest("value or delta required");
   {
     LinkLock lock;
@@ -296,7 +281,7 @@ static void applyHostname();
 
 static void setupSpeakerApi() {
   server.on("/api/state", HTTP_GET, [] {
-    if (authorized()) sendState();
+    sendState();
   });
   server.on("/api/power", apiPower);
   server.on("/api/volume", [] { apiLevel('v'); });
@@ -306,19 +291,16 @@ static void setupSpeakerApi() {
     apiLevel(ch[0]);
   });
   server.on("/api/mute", [] {
-    if (!authorized()) return;
     { LinkLock lock; bridge.setMute(argBool(server.arg("on"))); }
     sendState();
   });
   server.on("/api/input", [] {
-    if (!authorized()) return;
     const int in = server.arg("value").toInt();
     if (in < 1 || in > 6) return badRequest("value must be 1..6");
     { LinkLock lock; bridge.selectInput(in); }
     sendState();
   });
   server.on("/api/effect", [] {
-    if (!authorized()) return;
     const String v = server.arg("value");
     z906::Effect e;
     if (v == "3d") e = z906::EFFECT_3D;
@@ -330,26 +312,22 @@ static void setupSpeakerApi() {
     sendState();
   });
   server.on("/api/temp", [] {
-    if (!authorized()) return;
     { LinkLock lock; bridge.requestTemperature(); bridge.requestInputLevel(); }
     sendState();
   });
   server.on("/api/raw", [] {
-    if (!authorized()) return;
     const long b = strtol(server.arg("hex").c_str(), nullptr, 16);
     if (b < 0 || b > 0xFF) return badRequest("hex must be 00..FF");
     { LinkLock lock; bridge.sendRaw(uint8_t(b)); }
     sendState();
   });
   server.on("/api/config", [] {
-    if (!authorized()) return;
     if (server.method() == HTTP_POST) {
       if (server.hasArg("autoOff")) {
         cfgAutoOff = constrain(server.arg("autoOff").toInt(), 0, 1440);
         LinkLock lock;
         bridge.setAutoOffMinutes(cfgAutoOff);
       }
-      if (server.hasArg("token")) cfgToken = server.arg("token");
       if (server.hasArg("name") && server.arg("name").length() > 0) {
         const String n = sanitizeName(server.arg("name"));
         if (n != cfgName) {
@@ -365,7 +343,6 @@ static void setupSpeakerApi() {
 
 // ---- Wi-Fi API -------------------------------------------------------------------
 static void apiScan() {
-  if (!authorizedForSetup()) return;
   int n = WiFi.scanComplete();
   if (server.arg("refresh") == "1" && n != WIFI_SCAN_RUNNING) {
     WiFi.scanDelete();
@@ -400,7 +377,6 @@ static void apiScan() {
 }
 
 static void apiProvision() {
-  if (!authorizedForSetup()) return;
   const String ssid = server.arg("ssid");
   const String pass = server.arg("pass");
   if (ssid.isEmpty() || ssid.length() > 32) return badRequest("ssid must be 1-32 characters");
@@ -408,14 +384,12 @@ static void apiProvision() {
     return badRequest("Wi-Fi passwords are 8-63 characters (or empty for an open network)");
   pendSsid = ssid;
   pendPass = pass;
-  pendToken = server.arg("key");
   pendName = server.hasArg("name") ? sanitizeName(server.arg("name")) : "";
   wifiPolicy.startProvisioning(millis());
   sendJson("{\"ok\":true,\"id\":\"" + deviceId + "\"}");
 }
 
 static void apiProvisionStatus() {
-  if (!authorizedForSetup()) return;
   const char* st = "idle";
   switch (wifiPolicy.provState()) {
     case z906::WifiPolicy::Prov::CONNECTING: st = "connecting"; break;
@@ -437,23 +411,54 @@ static void setupWifiApi() {
   server.on("/api/provision/status", HTTP_GET, apiProvisionStatus);
   // Open the setup network for 10 minutes (keeps the current Wi-Fi).
   auto setupMode = [] {
-    if (!authorized()) return;
     wifiPolicy.openSetupNetwork(millis());
     sendJson("{\"ok\":true,\"setupSsid\":\"" + apSsid + "\"}");
   };
   server.on("/api/wifi/setup", HTTP_POST, setupMode);
   server.on("/api/wifi/reset", HTTP_POST, setupMode);  // v1.0 name
   server.on("/api/factory-reset", HTTP_POST, [] {
-    if (!authorized()) return;
     sendJson("{\"ok\":true}");
     factoryReset();
   });
 }
 
+// ---- Firmware update from the browser (http://<bridge>/update) ----------------------
+static String updateError;
+
+static void setupFirmwareUpdate() {
+  server.on("/update", HTTP_GET, [] { server.send_P(200, "text/html", UPDATE_UI); });
+  server.on(
+      "/update", HTTP_POST,
+      [] {
+        const bool ok = !Update.hasError() && updateError.isEmpty();
+        sendJson(ok ? String("{\"ok\":true}")
+                    : "{\"ok\":false,\"error\":\"" + jsonEscape(updateError) + "\"}",
+                 ok ? 200 : 500);
+        if (ok) {
+          restartPending = true;
+          restartAt = millis() + 1000;
+        }
+      },
+      [] {
+        HTTPUpload& up = server.upload();
+        if (up.status == UPLOAD_FILE_START) {
+          updateError = "";
+          Serial.printf("Firmware update: %s\n", up.filename.c_str());
+          if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) updateError = Update.errorString();
+        } else if (up.status == UPLOAD_FILE_WRITE) {
+          if (updateError.isEmpty() && Update.write(up.buf, up.currentSize) != up.currentSize)
+            updateError = Update.errorString();
+        } else if (up.status == UPLOAD_FILE_END) {
+          if (updateError.isEmpty() && !Update.end(true)) updateError = Update.errorString();
+        } else if (up.status == UPLOAD_FILE_ABORTED) {
+          Update.abort();
+          updateError = "upload aborted";
+        }
+      });
+}
+
 // ---- Pages -------------------------------------------------------------------------
 static void setupPages() {
-  const char* headers[] = {"X-Api-Key"};
-  server.collectHeaders(headers, 1);
   server.on("/", HTTP_GET, [] {
     // On the setup network (and not yet configured) show the setup page.
     if (viaSetupNetwork() && !WiFi.isConnected()) server.send_P(200, "text/html", SETUP_UI);
@@ -533,7 +538,6 @@ static void wifiTick() {
     Serial.printf("Joined '%s' as %s\n", pendSsid.c_str(), WiFi.localIP().toString().c_str());
     cfgSsid = pendSsid;
     cfgPass = pendPass;
-    if (pendToken.length()) cfgToken = pendToken;
     if (pendName.length() && pendName != cfgName) {
       cfgName = pendName;
       applyHostname();
@@ -671,10 +675,11 @@ void setup() {
   setupPages();
   setupSpeakerApi();
   setupWifiApi();
+  setupFirmwareUpdate();
   server.begin();
 
   ArduinoOTA.setHostname(cfgName.c_str());
-  ArduinoOTA.setPassword(cfgToken.isEmpty() ? "z906" : cfgToken.c_str());
+  ArduinoOTA.setPassword("z906");
   ArduinoOTA.setMdnsEnabled(false);  // mDNS is managed in applyHostname()
   ArduinoOTA.begin();
   applyHostname();
