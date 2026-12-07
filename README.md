@@ -26,7 +26,7 @@ pc/                   mini PC auto-on script + systemd unit
 1. Flash firmware 1.3.0 or newer (see below) and plug the Atom into the mini PC. Keep it on USB permanently; the PC powers it.
 2. On the mini PC: `pip install pyserial zeroconf`, then run `python3 pc/z906d.py --auto-on-input 3` (3 = Optical 1; leave the option out to disable auto-on). On first start it switches the Atom to USB mode (Wi-Fi off; the Atom restarts once).
    - **Linux:** `pc/z906d.service` runs it at boot (instructions inside).
-   - **Windows:** use the one-click installer in `pc/windows/`: copy `pc/z906d.py` and `firmware/bin/z906_atom_v1.3.0_ota.bin` next to it (the release zip already contains them), then double-click `install.cmd`. It installs Python if needed, flashes the Atom, asks for the auto-on input, adds a firewall rule and starts the controller at every logon. Log: `C:\ProgramData\Z906\z906d.log`.
+   - **Windows:** double-click `pc\windows\install.cmd` in a clone of this repository (or in the extracted installer zip). It installs Python if needed, flashes the Atom, asks for the auto-on input, adds a firewall rule and starts the controller at every logon. Log: `C:\ProgramData\Z906\z906d.log`.
 3. In the app: **It's already on my Wi-Fi**. It finds the mini PC (or enter the mini PC's IP address).
 
 To go back to Wi-Fi mode, hold the Atom's button for 5 seconds.

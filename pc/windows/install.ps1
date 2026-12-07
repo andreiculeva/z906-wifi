@@ -7,6 +7,9 @@ $dest = Join-Path $env:ProgramData 'Z906'
 $taskName = 'Z906 controller'
 $fwVersion = '1.3.0'
 $fwFile = 'z906_atom_v1.3.0_ota.bin'
+# Works both from the release folder (files next to this script) and from a
+# clone of the repository (pc\z906d.py, firmware\bin\...).
+function Find-File($names) { foreach ($n in $names) { $p = Join-Path $here $n; if (Test-Path $p) { return (Resolve-Path $p).Path } }; throw "Missing file: $($names[0])" }
 
 function Step($text) { Write-Host ''; Write-Host "== $text" -ForegroundColor Cyan }
 
@@ -59,8 +62,8 @@ try {
     # ---------------------------------------------------------------- files
     Step "Copying files to $dest"
     New-Item -ItemType Directory -Force -Path $dest | Out-Null
-    Copy-Item -Force -Path (Join-Path $here 'z906d.py'), (Join-Path $here 'helper.py') -Destination $dest
-    Copy-Item -Force -Path (Join-Path $here "firmware\$fwFile") -Destination $dest
+    Copy-Item -Force -Path (Find-File @('z906d.py', '..\z906d.py')), (Find-File @('helper.py')) -Destination $dest
+    Copy-Item -Force -Path (Find-File @("firmware\$fwFile", "..\..\firmware\bin\$fwFile")) -Destination $dest
 
     # ---------------------------------------------------------------- Atom firmware
     Step 'Atom Lite'
