@@ -11,15 +11,28 @@ android {
         applicationId = "com.z906.remote"
         minSdk = 29
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.2.0"
+        versionCode = 5
+        versionName = "1.2.1"
+    }
+
+    // One fixed key for every build (local and CI), so a new APK always installs
+    // over the previous one. Private, sideloaded app: the key lives in the repo.
+    signingConfigs {
+        create("z906") {
+            storeFile = rootProject.file("keystore/z906-remote.jks")
+            storePassword = "z906remote"
+            keyAlias = "z906"
+            keyPassword = "z906remote"
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Signed with the debug key so the APK installs without extra setup.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("z906")
+        }
+        debug {
+            signingConfig = signingConfigs.getByName("z906")
         }
     }
 
