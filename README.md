@@ -1,0 +1,136 @@
+# Z906 Wi-Fi bridge
+
+Wi-Fi control for the Logitech Z906 that keeps the original console. An M5Stack Atom Lite sits between the console cable and the subwoofer, relays their conversation, and adds:
+
+- power on/off, volume, mute, input, effect, and sub/center/rear levels over Wi-Fi
+- an Android app with a setup wizard, a Quick Settings tile, and automatic reconnection
+- a web page at `http://z906.local` and an HTTP API
+- automatic switch-off after N minutes of silence for sessions started over Wi-Fi
+- a mini PC script that switches the speakers on when audio starts playing
+
+```
+firmware/z906_atom/   Atom Lite firmware (Arduino sketch)
+firmware/bin/         ready-to-flash binaries
+firmware/test/        relay + Wi-Fi logic tests (simulated amp, console, radio, router)
+android/              Android app (Android Studio project, no libraries)
+pc/                   mini PC auto-on script + systemd unit
+```
+
+## Wiring
+
+You need one **male** DE-15 for the subwoofer and one **female** DE-15 for the console cable.
+
+**1. Straight through, male ↔ female:** pins 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14 (every pin except 12, 13, 15).
+
+**2. Through the Atom:**
+
+| Signal | DE-15 pin | Atom Lite |
+|---|---|---|
+| Amp TX → Atom | **male** pin 12 | G32 (Grove) |
+| Atom → Amp RX | **male** pin 13 | G26 (Grove) |
+| Atom → amp "console present / power" | **male** pin 15 | G25 |
+| Console TX → Atom | **female** pin 13 | G22 |
+| Atom → Console RX | **female** pin 12 | G19 |
+| Console "power on" → Atom | **female** pin 15 | G21 |
+| Ground | pin 6 (either side) | GND |
+
+**3. Power:** a 5 V USB-C phone charger into the Atom. **Do not connect pin 11 to the Atom.**
+
+Notes:
+- Pin 15 is the console's "I'm on, power the speakers" signal. The Atom reads it from the console and drives it to the amp, which is how it can switch the speakers on or off by itself. Don't tie it to GND: that keeps the amplifier powered all the time, so it heats up.
+- Keep the Atom powered. While it's off, the console can't reach the amp. To go back to stock, plug the console straight into the subwoofer.
+- Many VGA cables leave out pin 9. The console doesn't need it.
+
+## 1. Flash the Atom
+
+**Easiest, in the browser:** open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect the Atom by USB, click Connect, and flash `firmware/bin/z906_atom_v1.1.0_full.bin` at address `0x0`.
+
+**Or with Arduino IDE:** install the "esp32 by Espressif" boards (3.x), select the **M5Atom** board, open `firmware/z906_atom/z906_atom.ino`, and upload. Later updates can go over Wi-Fi: pick the bridge's network port in the IDE. The OTA password is the API key (Settings → API key in the app).
+
+## 2. Install the app and set up
+
+Build the app: open the `android` folder in Android Studio and press Run with your phone connected (Android 10 or newer). Alternatively, push this folder to a GitHub repository: the included workflow builds the APK, and you download it from the run's "Artifacts".
+
+Then open the app and tap **Start**:
+
+1. Power the Atom. Its light blinks **purple**, meaning it's ready to set up.
+2. The app asks Android to join the bridge's own network (**Z906-Setup-XXXX**). Tap **Connect** when Android asks.
+3. Pick your home Wi-Fi from the list. The list comes from the bridge, so it only shows networks the bridge can actually use (2.4 GHz).
+4. Enter the password. The bridge tries it and the app shows the result: if the password is wrong or the network can't be found, you get a clear message and can try again.
+5. Your phone returns to your Wi-Fi, finds the bridge there, and you're done.
+
+The app also creates a random **API key** during setup, so other devices on your network can't control the speakers. You'll find it in Settings → API key; the web page and the PC script need it.
+
+**No app?** Join the `Z906-Setup-XXXX` network from any phone or laptop (password `z906setup`). A setup page opens with the same network list.
+
+## How Wi-Fi behaves
+
+| Situation | What the bridge does |
+|---|---|
+| First start | Opens its setup network (light blinks purple) |
+| Power cut, router slow to start | Keeps retrying your Wi-Fi. If it's still missing after 2 minutes, it also opens the setup network, but keeps retrying, and rejoins as soon as the router is back. |
+| Wi-Fi drops for a while | Reconnects by itself. The speakers and console keep working throughout, since the relay doesn't depend on Wi-Fi. |
+| New router or new Wi-Fi password | After 2 minutes without Wi-Fi the setup network opens: run the setup again in the app (Settings → Change Wi-Fi network, or Start on a fresh install). |
+| Moving it to another network on purpose | App: Settings → **Change Wi-Fi network**. The bridge stays on the current network until the new one works; if the new one fails, it goes back to the old one. |
+| IP address changes (router reboot, DHCP) | The app finds the bridge again automatically by its ID. |
+| Phone reinstalled | App → "It's already on my Wi-Fi". It finds the bridge and asks for the API key. |
+
+**Button on the Atom:** short press = speakers on/off · hold 5 s = open the setup network for 10 minutes, keeping the current Wi-Fi · hold 15 s = factory reset (forgets everything).
+
+**Light:** blinking purple = setup network open · green = speakers on · dim blue = standby · orange = no Wi-Fi · blinking red = amplifier not answering.
+
+## Control from outside your home
+
+The app needs to reach the bridge. Install Tailscale on the phone and the mini PC, and make the mini PC a subnet router for your home network. The app then works with the bridge's normal IP address from anywhere.
+
+## Mini PC: switch on when audio plays
+
+```bash
+python3 pc/z906_autoon.py --host z906.local --key YOUR_API_KEY --input 3      # 3 = Optical 1
+```
+
+- **Linux:** needs nothing extra. Use `--card N` (from `aplay -l`) to watch only the output that feeds the Z906. `pc/z906-autoon.service` runs it at login (edit the key and input in it first).
+- **Windows:** `pip install pycaw comtypes` first.
+
+The script switches the speakers on when playback **starts**. The bridge switches them off after the auto-off time (default 30 min of silence, set in the app). If you set the bridge up again later, it gets a new API key: update the script with it.
+
+## How power behaves
+
+| You do | What happens |
+|---|---|
+| Console power button / IR remote | Works exactly as before |
+| Wi-Fi **on** while the console is in standby | Speakers switch on and the Atom acts as the console. The console's LEDs stay dark: Logitech's console can only be woken by its own button or remote. |
+| Wi-Fi **off** after a Wi-Fi "on" | Speakers save their settings and switch off |
+| Wi-Fi **off** while the console is on | Speakers cut immediately. The console goes to standby by itself within about 60 s. This uses the console's auto-standby, which is on by default; if you turned it off, the console stays lit until you press its button. |
+| Console button pressed while the above is pending | Cancels the off, and the speakers come back |
+| Console switched off | Ends any Wi-Fi session too |
+
+## HTTP API
+
+Every speaker call returns the full state as JSON. Send the API key as the `X-Api-Key` header or a `key=` parameter.
+
+| Call | Notes |
+|---|---|
+| `GET /api/state` | |
+| `/api/power?on=1` / `0` / `toggle` | |
+| `/api/volume?value=20` or `?delta=-1` | 0–43 |
+| `/api/level?ch=sub\|center\|rear&value=20` | 0–43 |
+| `/api/mute?on=1` | |
+| `/api/input?value=3` | 1 = 5.1 3.5 mm, 2 = RCA, 3 = Optical 1, 4 = Optical 2, 5 = Coax, 6 = AUX |
+| `/api/effect?value=3d\|21\|41\|none` | |
+| `/api/temp` | asks for amp temperatures and input level (shown on the next poll) |
+| `POST /api/config` `autoOff=30&name=…&token=…` | autoOff 0 = never |
+| `GET /api/info` | ID, name, firmware, Wi-Fi, IP (no key needed) |
+| `GET /api/wifi/scan[?refresh=1]` | networks the bridge sees; `scanning:true` means ask again in a second |
+| `POST /api/provision` `ssid=…&pass=…&key=…` | try a new network (no key needed on the setup network) |
+| `GET /api/provision/status` | `connecting` / `success` (+ `ip`) / `failed` (+ `reason`) |
+| `POST /api/wifi/setup` | open the setup network for 10 min |
+| `POST /api/factory-reset` | |
+
+Over USB serial at 115200 baud, the Atom also accepts `on`, `off`, `toggle`, `vol 20`, `vol +2`, `input 3`, `mute on`, `state`, `info` and `setup`.
+
+## Status and credits
+
+Tested without hardware: the relay against a simulated amplifier and console (13 tests, including a 10-minute randomized stress run), and the Wi-Fi logic against a simulated radio and router (9 scenarios: power cut, router replaced, wrong password, 5 GHz-only network, changing networks…). It has **not been tested on real Z906 hardware yet**, so try it on the bench first. Use `GET /api/state` (`"amp": true`) to confirm the Atom is talking to the subwoofer.
+
+Protocol and pinout come from Simon Arlott's [logitech-z906](https://github.com/nomis/logitech-z906) documentation. Thanks also to [zarpli/Logitech-Z906](https://github.com/zarpli/Logitech-Z906) and [Jupsi/logi_z906_wifi](https://github.com/Jupsi/logi_z906_wifi).

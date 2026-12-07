@@ -1,0 +1,42 @@
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  android-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew && ./gradlew --no-daemon assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: z906-remote-apk
+          path: android/app/build/outputs/apk/release/*.apk
+
+  firmware-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Relay logic tests (simulated amp + console)
+        working-directory: firmware/test
+        run: |
+          g++ -std=c++17 -Wall -Wextra -O1 -fsanitize=address,undefined \
+            -I../z906_atom test_link.cpp ../z906_atom/z906_link.cpp -o test_link
+          ./test_link
+      - name: Wi-Fi logic tests (simulated radio + router)
+        working-directory: firmware/test
+        run: |
+          g++ -std=c++17 -Wall -Wextra -O1 -fsanitize=address,undefined \
+            -I../z906_atom test_wifi.cpp ../z906_atom/wifi_policy.cpp -o test_wifi
+          ./test_wifi
