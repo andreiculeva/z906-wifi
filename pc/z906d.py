@@ -391,10 +391,15 @@ def main():
     ap.add_argument("--threshold", type=float, default=0.001, help="Windows: peak level counted as sound")
     ap.add_argument("--keep-wifi", action="store_true", help="don't switch the Atom to USB mode")
     ap.add_argument("--no-mdns", action="store_true", help="don't announce on the network")
+    ap.add_argument("--log-file", help="write the log to this file (rotated at 1 MB) instead of the console")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
-    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
-                        format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
+    handlers = None
+    if args.log_file:
+        from logging.handlers import RotatingFileHandler
+        handlers = [RotatingFileHandler(args.log_file, maxBytes=1_000_000, backupCount=2, encoding="utf-8")]
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, handlers=handlers,
+                        format="%(asctime)s %(levelname)s %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
 
     atom = AtomLink(args.serial, keep_wifi=args.keep_wifi)
     threading.Thread(target=atom.run, daemon=True).start()
