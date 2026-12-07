@@ -16,6 +16,23 @@ android/              Android app (Android Studio project, no libraries)
 pc/                   mini PC auto-on script + systemd unit
 ```
 
+## Two ways to run it
+
+- **USB mode (recommended if the Atom's Wi-Fi is weak where the subwoofer is):** the Atom is plugged into the mini PC by USB and has Wi-Fi switched off. The mini PC runs `pc/z906d.py`, which serves the API and web page and announces itself on the network. The Android app talks to the mini PC. The Atom still does the time-critical relaying, so the console keeps working while the PC restarts.
+- **Wi-Fi mode:** the Atom joins your Wi-Fi itself and serves everything on its own. No PC needed.
+
+### USB mode setup
+
+1. Flash firmware 1.3.0 or newer (see below) and plug the Atom into the mini PC. Keep it on USB permanently; the PC powers it.
+2. On the mini PC: `pip install pyserial zeroconf`, then run `python3 pc/z906d.py --auto-on-input 3` (3 = Optical 1; leave the option out to disable auto-on). On first start it switches the Atom to USB mode (Wi-Fi off; the Atom restarts once).
+   - **Linux:** `pc/z906d.service` runs it at boot (instructions inside).
+   - **Windows:** run it from an administrator prompt (port 80), or with `--http-port 8080` and enter `<ip>:8080` in the app. To start it at logon, use Task Scheduler. Audio auto-on needs `pip install pycaw comtypes`.
+3. In the app: **It's already on my Wi-Fi**. It finds the mini PC (or enter the mini PC's IP address).
+
+To go back to Wi-Fi mode, hold the Atom's button for 5 seconds.
+
+Over USB the Atom accepts one command per line and answers each with one JSON line: `state`, `info`, `on`, `off`, `toggle`, `vol 20` / `vol +2`, `level sub 20` / `level rear -1`, `mute on`, `input 3`, `effect 3d|21|41|none`, `temp`, `autooff 30`, `name living-room`, `raw 08`, `mode usb|wifi`, `reboot` (115200 baud).
+
 ## Wiring
 
 Detailed printable wiring sheets: [`docs/Z906_DE15_adapter_wiring.pdf`](docs/Z906_DE15_adapter_wiring.pdf) (console ↔ DE-15 breakouts ↔ Atom) and [`docs/Z906_Bluetooth_power_switch_schematic.pdf`](docs/Z906_Bluetooth_power_switch_schematic.pdf) (Bluetooth receiver power switch).
@@ -47,7 +64,7 @@ Notes:
 
 ## 1. Flash the Atom
 
-**Easiest, in the browser:** open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect the Atom by USB, click Connect, and flash `firmware/bin/z906_atom_v1.2.0_full.bin` at address `0x0`.
+**Easiest, in the browser:** open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect the Atom by USB, click Connect, and flash `firmware/bin/z906_atom_v1.3.0_full.bin` at address `0x0`.
 
 **Or with Arduino IDE:** install the "esp32 by Espressif" boards (3.x), select the **M5Atom** board and **Tools → Partition Scheme → Minimal SPIFFS (1.9MB APP with OTA)**, open `firmware/z906_atom/z906_atom.ino`, and upload.
 
@@ -137,7 +154,7 @@ Every speaker call returns the full state as JSON. No authentication.
 | `POST /api/factory-reset` | |
 | `GET/POST /update` | firmware update page / upload |
 
-Over USB serial at 115200 baud, the Atom also accepts `on`, `off`, `toggle`, `vol 20`, `vol +2`, `input 3`, `mute on`, `state`, `info` and `setup`.
+The full USB command set is listed under USB mode above.
 
 ## Status and credits
 

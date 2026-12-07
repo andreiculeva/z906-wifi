@@ -1,0 +1,475 @@
+#!/usr/bin/env python3
+"""Z906 controller service for the mini PC.
+
+The Atom Lite is connected to the mini PC by USB and runs in "USB mode" (Wi-Fi
+off). It keeps doing the time-critical part (relaying the console <-> amplifier
+serial link and driving pin 15), so the console keeps working even while this
+service or the PC restarts. This service:
+
+  * talks to the Atom over USB (and switches it to USB mode on first start),
+  * serves the same HTTP API and web page the Atom used to serve, so the
+    Android app works unchanged (point it at this PC),
+  * announces itself on the network (mDNS, if the zeroconf package is
+    installed; the app also finds it by scanning),
+  * optionally switches the speakers on when this PC starts playing audio.
+
+Install:  pip install pyserial zeroconf        (Windows audio: pip install pycaw comtypes)
+Run:      python3 z906d.py                    (port 80 needs root/admin, or use --http-port 8080)
+          python3 z906d.py --auto-on-input 3  (switch on + select Optical 1 when audio starts)
+"""
+import argparse
+import glob
+import json
+import logging
+import socket
+import sys
+import threading
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import serial
+import serial.tools.list_ports
+
+VERSION = "1.3.0"
+log = logging.getLogger("z906d")
+
+INPUT_NAMES = {1: "5.1 3.5mm", 2: "RCA", 3: "Optical 1", 4: "Optical 2", 5: "Coax", 6: "AUX"}
+
+
+# ---------------------------------------------------------------------------
+# Atom over USB
+# ---------------------------------------------------------------------------
+class AtomLink:
+    """Line protocol to the Atom: one command per line, one JSON line back."""
+
+    FTDI_VID = 0x0403
+
+    def __init__(self, port=None, baud=115200, keep_wifi=False):
+        self.port_name = port
+        self.baud = baud
+        self.keep_wifi = keep_wifi
+        self.ser = None
+        self.lock = threading.Lock()  # one command at a time
+        self.lines = []  # JSON lines received
+        self.cond = threading.Condition()
+        self.info = None
+        self.state = None
+        self.last_ok = 0.0
+        self.stop = False
+
+    # -- connection --------------------------------------------------------
+    def find_port(self):
+        if self.port_name:
+            return self.port_name
+        for p in serial.tools.list_ports.comports():
+            if p.vid == self.FTDI_VID:
+                return p.device
+        return None
+
+    def open(self):
+        name = self.find_port()
+        if not name:
+            raise OSError("Atom not found (no FTDI USB serial port). Use --serial to name the port.")
+        s = serial.Serial()
+        s.port = name
+        s.baudrate = self.baud
+        s.timeout = 0.2
+        # The Atom's auto-reset circuit is driven by DTR/RTS: keep both released
+        # so opening the port doesn't reboot it.
+        s.dtr = False
+        s.rts = False
+        s.open()
+        self.ser = s
+        log.info("connected to Atom on %s", name)
+        threading.Thread(target=self._reader, args=(s,), daemon=True).start()
+
+    def close(self):
+        s, self.ser = self.ser, None
+        if s:
+            try:
+                s.close()
+            except Exception:
+                pass
+
+    def _reader(self, s):
+        buf = b""
+        while not self.stop and self.ser is s:
+            try:
+                chunk = s.read(256)
+            except Exception as e:
+                log.warning("serial read failed: %s", e)
+                self.close()
+                return
+            if not chunk:
+                continue
+            buf += chunk
+            while b"\n" in buf:
+                raw, buf = buf.split(b"\n", 1)
+                line = raw.decode("utf-8", "replace").strip().strip("\x00")
+                if line.startswith("{"):
+                    with self.cond:
+                        self.lines.append(line)
+                        self.cond.notify_all()
+                elif line:
+                    log.info("atom: %s", line)
+
+    # -- commands ----------------------------------------------------------
+    def command(self, cmd, timeout=2.0):
+        """Send one command, return its JSON reply (dict). Raises on failure."""
+        with self.lock:
+            if self.ser is None:
+                raise OSError("Atom not connected")
+            with self.cond:
+                self.lines.clear()
+            self.ser.write((cmd + "\n").encode())
+            self.ser.flush()
+            deadline = time.time() + timeout
+            with self.cond:
+                while not self.lines:
+                    left = deadline - time.time()
+                    if left <= 0:
+                        raise TimeoutError(f"no reply to '{cmd}'")
+                    self.cond.wait(left)
+                line = self.lines.pop(0)
+        reply = json.loads(line)
+        self.last_ok = time.time()
+        if "power" in reply:
+            self.state = reply
+        elif "mode" in reply:
+            self.info = reply
+        return reply
+
+    # -- supervision ---------------------------------------------------------
+    def run(self, poll=1.0):
+        """Keep the connection up and the cached state fresh."""
+        while not self.stop:
+            if self.ser is None:
+                try:
+                    self.open()
+                    time.sleep(0.3)
+                    info = self.command("info")
+                    if info.get("mode") != "usb" and not self.keep_wifi:
+                        log.info("switching the Atom to USB mode (Wi-Fi off); it restarts once")
+                        self.command("mode usb")
+                        time.sleep(4)
+                        self.command("info")
+                    log.info("Atom %s firmware %s, mode %s", self.info.get("id"),
+                             self.info.get("version"), self.info.get("mode"))
+                except Exception as e:
+                    log.warning("%s (retrying in 5 s)", e)
+                    self.close()
+                    time.sleep(5)
+                    continue
+            try:
+                self.command("state")
+            except Exception as e:
+                log.warning("state poll failed: %s", e)
+                if time.time() - self.last_ok > 10:
+                    self.close()
+            time.sleep(poll)
+
+    @property
+    def online(self):
+        return self.ser is not None and time.time() - self.last_ok < 5
+
+
+# ---------------------------------------------------------------------------
+# HTTP API (same paths and JSON as the Atom's own Wi-Fi firmware)
+# ---------------------------------------------------------------------------
+def local_ip():
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))  # no packet is sent
+            return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+
+
+class Api(BaseHTTPRequestHandler):
+    atom: AtomLink = None
+    server_version = "z906d/" + VERSION
+
+    def log_message(self, fmt, *args):
+        log.debug("http: " + fmt, *args)
+
+    # -- plumbing ----------------------------------------------------------
+    def _params(self):
+        u = urllib.parse.urlparse(self.path)
+        params = dict(urllib.parse.parse_qsl(u.query))
+        if self.command == "POST":
+            n = int(self.headers.get("Content-Length") or 0)
+            if n:
+                body = self.rfile.read(n).decode("utf-8", "replace")
+                params.update(dict(urllib.parse.parse_qsl(body)))
+        return u.path, params
+
+    def _send(self, code, body, ctype="application/json"):
+        data = body if isinstance(body, bytes) else (
+            body if isinstance(body, str) else json.dumps(body)).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _cmd(self, cmd):
+        try:
+            r = self.atom.command(cmd)
+        except Exception as e:
+            return self._send(503, {"error": f"bridge not connected: {e}"})
+        if "error" in r:
+            return self._send(400, r)
+        return self._send(200, r)
+
+    def do_GET(self):
+        self._route()
+
+    def do_POST(self):
+        self._route()
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST")
+        self.end_headers()
+
+    # -- routes ------------------------------------------------------------
+    def _route(self):
+        path, p = self._params()
+        a = self.atom
+        if path in ("/", "/control"):
+            return self._send(200, WEB_UI, "text/html; charset=utf-8")
+        if path == "/api/info":
+            info = dict(a.info or {})
+            info.update({
+                "id": info.get("id", ""),
+                "name": info.get("name", "z906"),
+                "version": info.get("version", "?"),
+                "controller": "mini-pc", "controllerVersion": VERSION,
+                "connected": a.online, "ip": local_ip(), "ssid": "", "rssi": 0,
+                "setupNetwork": False, "setupSsid": info.get("setupSsid", ""),
+            })
+            return self._send(200, info)
+        if path == "/api/state":
+            return self._cmd("state")
+        if path == "/api/power":
+            on = p.get("on", "toggle")
+            return self._cmd("toggle" if on in ("", "toggle") else ("on" if on in ("1", "on", "true") else "off"))
+        if path == "/api/volume":
+            if "value" in p:
+                return self._cmd(f"vol {int(p['value'])}")
+            if "delta" in p:
+                return self._cmd(f"vol {int(p['delta']):+d}")
+            return self._send(400, {"error": "value or delta required"})
+        if path == "/api/level":
+            ch = p.get("ch")
+            if ch not in ("sub", "center", "rear"):
+                return self._send(400, {"error": "ch must be sub, center or rear"})
+            if "value" in p:
+                return self._cmd(f"level {ch} {int(p['value'])}")
+            if "delta" in p:
+                return self._cmd(f"level {ch} {int(p['delta']):+d}")
+            return self._send(400, {"error": "value or delta required"})
+        if path == "/api/mute":
+            return self._cmd("mute " + ("on" if p.get("on") in ("1", "on", "true") else "off"))
+        if path == "/api/input":
+            return self._cmd(f"input {p.get('value', '')}")
+        if path == "/api/effect":
+            return self._cmd(f"effect {p.get('value', '')}")
+        if path == "/api/temp":
+            return self._cmd("temp")
+        if path == "/api/raw":
+            return self._cmd(f"raw {p.get('hex', '')}")
+        if path == "/api/config":
+            try:
+                if "autoOff" in p:
+                    a.command(f"autooff {int(p['autoOff'])}")
+                if p.get("name"):
+                    a.command(f"name {p['name']}")
+            except Exception as e:
+                return self._send(503, {"error": f"bridge not connected: {e}"})
+            return self._cmd("state")
+        if path.startswith("/api/wifi") or path.startswith("/api/provision") or path == "/update":
+            return self._send(404, {"error": "not available: the bridge is in USB mode, controlled by this PC"})
+        return self._send(404, {"error": "not found"})
+
+
+# ---------------------------------------------------------------------------
+# mDNS announcement (optional)
+# ---------------------------------------------------------------------------
+def announce(atom, http_port):
+    try:
+        from zeroconf import ServiceInfo, Zeroconf
+    except ImportError:
+        log.info("zeroconf not installed: no mDNS announcement (the app still finds this PC by scanning)")
+        return None
+    for _ in range(30):  # wait for the Atom's id
+        if atom.info:
+            break
+        time.sleep(1)
+    dev_id = (atom.info or {}).get("id", "000000")
+    ip = local_ip()
+    zc = Zeroconf()
+    props = {"id": dev_id, "version": VERSION}
+    for stype in ("_z906._tcp.local.", "_http._tcp.local."):
+        zc.register_service(ServiceInfo(
+            stype, f"Z906 {dev_id}.{stype}", addresses=[socket.inet_aton(ip)], port=http_port,
+            properties=props, server=f"z906-{dev_id.lower()}.local."))
+    log.info("announced as 'Z906 %s' on %s:%d", dev_id, ip, http_port)
+    return zc
+
+
+# ---------------------------------------------------------------------------
+# Switch on when this PC plays audio (optional)
+# ---------------------------------------------------------------------------
+def linux_playing(card=None):
+    pattern = f"/proc/asound/card{card if card is not None else '*'}/pcm*p/sub*/status"
+    for path in glob.glob(pattern):
+        try:
+            with open(path) as f:
+                if "RUNNING" in f.read():
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def make_windows_detector(threshold):
+    from ctypes import POINTER, cast
+
+    from comtypes import CLSCTX_ALL, CoInitialize
+    from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
+
+    CoInitialize()
+    speakers = AudioUtilities.GetSpeakers()
+    raw = getattr(speakers, "_dev", speakers)
+    meter = cast(raw.Activate(IAudioMeterInformation._iid_, CLSCTX_ALL, None), POINTER(IAudioMeterInformation))
+    return lambda: meter.GetPeakValue() > threshold
+
+
+def auto_on(atom, input_no, card, threshold):
+    if sys.platform.startswith("win"):
+        playing = make_windows_detector(threshold)
+    else:
+        playing = lambda: linux_playing(card)  # noqa: E731
+    log.info("auto-on: watching audio output%s", f", input {INPUT_NAMES[input_no]}" if input_no else "")
+    was = False
+    while True:
+        try:
+            now = playing()
+        except Exception as e:
+            log.warning("audio check failed: %s", e)
+            now = False
+        # Only when playback starts: switching off from the app while music
+        # plays won't be undone.
+        if now and not was:
+            try:
+                st = atom.command("state")
+                if not st.get("power"):
+                    log.info("playback started -> switching on")
+                    atom.command("on")
+                if input_no and st.get("input") != input_no:
+                    atom.command(f"input {input_no}")
+            except Exception as e:
+                log.warning("auto-on failed: %s", e)
+                now = False
+        was = now
+        time.sleep(1)
+
+
+# ---------------------------------------------------------------------------
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--serial", help="serial port of the Atom (default: auto-detect, e.g. /dev/ttyUSB0 or COM5)")
+    ap.add_argument("--http-port", type=int, default=80, help="HTTP port (default 80, which the app expects)")
+    ap.add_argument("--auto-on-input", type=int, choices=range(0, 7), default=None,
+                    help="switch on when this PC plays audio; also select this input (0 = don't change input)")
+    ap.add_argument("--card", type=int, help="Linux: only watch this ALSA card (see aplay -l)")
+    ap.add_argument("--threshold", type=float, default=0.001, help="Windows: peak level counted as sound")
+    ap.add_argument("--keep-wifi", action="store_true", help="don't switch the Atom to USB mode")
+    ap.add_argument("--no-mdns", action="store_true", help="don't announce on the network")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    args = ap.parse_args()
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
+                        format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
+
+    atom = AtomLink(args.serial, keep_wifi=args.keep_wifi)
+    threading.Thread(target=atom.run, daemon=True).start()
+
+    Api.atom = atom
+    try:
+        httpd = ThreadingHTTPServer(("0.0.0.0", args.http_port), Api)
+    except PermissionError:
+        sys.exit(f"Can't use port {args.http_port}: run as administrator/root, or use --http-port 8080 "
+                 f"(then enter <ip>:8080 in the app).")
+    log.info("z906d %s: http://%s:%d/", VERSION, local_ip(), args.http_port)
+
+    if not args.no_mdns:
+        threading.Thread(target=announce, args=(atom, args.http_port), daemon=True).start()
+    if args.auto_on_input is not None:
+        threading.Thread(target=auto_on, args=(atom, args.auto_on_input or None, args.card, args.threshold),
+                         daemon=True).start()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        atom.stop = True
+
+
+# Web page: same as the Atom's built-in control page (firmware/z906_atom/web_ui.h).
+WEB_UI = r"""<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Z906</title>
+<style>
+:root{--bg:#111418;--card:#1b2027;--fg:#e8eaed;--mut:#8a939e;--acc:#4fc3f7;--on:#43a047}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:460px;margin:auto;padding:16px}
+.card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:12px}
+h1{font-size:20px;margin:4px 0 12px}.mut{color:var(--mut);font-size:13px}
+button{background:#2a313a;color:var(--fg);border:0;border-radius:10px;padding:10px 12px;font-size:15px}
+button.sel{background:var(--acc);color:#000}
+#pwr{width:100%;padding:16px;font-size:18px}#pwr.on{background:var(--on)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.g4{grid-template-columns:repeat(4,1fr)}
+.row{display:flex;align-items:center;gap:10px}.row input{flex:1}
+input[type=range]{accent-color:var(--acc)}
+label{display:block;margin:8px 0 2px}
+</style></head><body><main>
+<h1>Logitech Z906</h1>
+<div class="card"><button id="pwr">Power</button><div class="mut" id="info" style="margin-top:8px">connecting…</div></div>
+<div class="card"><label>Volume <b id="vv"></b></label>
+<div class="row"><button data-d="-1">−</button><input id="vol" type="range" min="0" max="43"><button data-d="1">+</button><button id="mute">Mute</button></div></div>
+<div class="card"><label>Input</label><div class="grid" id="inputs"></div></div>
+<div class="card"><label>Effect</label><div class="grid g4" id="effects"></div></div>
+<div class="card"><label>Subwoofer <b id="sv"></b></label><input id="sub" type="range" min="0" max="43" style="width:100%">
+<label>Center <b id="cv"></b></label><input id="center" type="range" min="0" max="43" style="width:100%">
+<label>Rear <b id="rv"></b></label><input id="rear" type="range" min="0" max="43" style="width:100%"></div>
+</main><script>
+const IN=["5.1 3.5mm","RCA","Optical 1","Optical 2","Coax","AUX"],FX=[["3d","3D"],["21","2.1"],["41","4.1"],["none","Off"]];
+let st=null,drag=0;
+const $=id=>document.getElementById(id);
+async function api(p){try{st=await (await fetch(p)).json();render()}catch(e){$("info").textContent="bridge not reachable"}}
+IN.forEach((n,i)=>{const b=document.createElement("button");b.textContent=n;b.onclick=()=>api("/api/input?value="+(i+1));$("inputs").append(b)});
+FX.forEach(([v,n],i)=>{const b=document.createElement("button");b.textContent=n;b.onclick=()=>api("/api/effect?value="+v);$("effects").append(b)});
+$("pwr").onclick=()=>api("/api/power?on=toggle");
+$("mute").onclick=()=>api("/api/mute?on="+(st&&st.mute?0:1));
+document.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>api("/api/volume?delta="+b.dataset.d));
+function slider(id,url){const e=$(id);e.oninput=()=>{drag=Date.now()};e.onchange=()=>{drag=0;api(url+e.value)}}
+slider("vol","/api/volume?value=");slider("sub","/api/level?ch=sub&value=");
+slider("center","/api/level?ch=center&value=");slider("rear","/api/level?ch=rear&value=");
+function render(){if(!st)return;
+ $("pwr").textContent=st.power?"On — tap to switch off":"Off — tap to switch on";$("pwr").className=st.power?"on":"";
+ $("info").textContent=(st.amp?"amp ok":"amp not responding")+" · console "+(st.console?"on":"standby")+" · signal: "+st.decode+(st.standbyPending?" · console going to standby":"");
+ if(!drag||Date.now()-drag>3000){$("vol").value=st.volume;$("sub").value=st.sub;$("center").value=st.center;$("rear").value=st.rear}
+ $("vv").textContent=st.volume;$("sv").textContent=st.sub;$("cv").textContent=st.center;$("rv").textContent=st.rear;
+ $("mute").className=st.mute?"sel":"";
+ [...$("inputs").children].forEach((b,i)=>b.className=st.input==i+1?"sel":"");
+ [...$("effects").children].forEach((b,i)=>b.className=st.effect==i?"sel":"")}
+setInterval(()=>api("/api/state"),1500);api("/api/state");
+</script></body></html>"""
+
+if __name__ == "__main__":
+    main()

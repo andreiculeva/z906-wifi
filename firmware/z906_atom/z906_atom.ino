@@ -28,7 +28,7 @@
 #include "wifi_policy.h"
 #include "z906_link.h"
 
-#define FW_VERSION "1.2.0"
+#define FW_VERSION "1.3.0"
 
 // ---- Pins (Atom Lite) -------------------------------------------------------
 // All six DE-15 signals use the Atom Lite's 2.54 mm header. The Grove port
@@ -67,6 +67,8 @@ static DNSServer dns;
 // Saved configuration.
 static String cfgSsid, cfgPass, cfgName;
 static uint32_t cfgAutoOff = 30;
+// USB mode: Wi-Fi off, controlled over USB serial by the mini PC service (pc/z906d.py).
+static bool usbMode = false;
 
 // Wi-Fi.
 static z906::WifiPolicy wifiPolicy;
@@ -115,6 +117,7 @@ static void loadConfig() {
   cfgPass = prefs.getString("pass", "");
   cfgName = prefs.getString("name", "z906");
   cfgAutoOff = prefs.getUInt("autooff", 30);
+  usbMode = prefs.getBool("usb", false);
   prefs.end();
 }
 
@@ -125,6 +128,7 @@ static void saveConfig() {
   prefs.remove("token");  // API keys were removed in 1.2.0
   prefs.putString("name", cfgName);
   prefs.putUInt("autooff", cfgAutoOff);
+  prefs.putBool("usb", usbMode);
   prefs.end();
 }
 
@@ -224,7 +228,8 @@ static String stateJson() {
 }
 
 static String infoJson() {
-  String j = "{\"id\":\"" + deviceId + "\",\"name\":\"" + jsonEscape(cfgName) +
+  String j = "{\"id\":\"" + deviceId + "\",\"mode\":\"" + (usbMode ? "usb" : "wifi") +
+             "\",\"name\":\"" + jsonEscape(cfgName) +
              "\",\"version\":\"" FW_VERSION "\",\"ssid\":\"" + jsonEscape(cfgSsid) +
              "\",\"connected\":" + (WiFi.isConnected() ? "true" : "false") +
              ",\"ip\":\"" + (WiFi.isConnected() ? WiFi.localIP().toString() : String("")) +
@@ -574,7 +579,7 @@ static void updateLed() {
   uint8_t r = 0, g = 0, b = 0;
   if (apActive) { r = blink ? 20 : 0; b = blink ? 20 : 0; }                         // purple blink: setup
   else if (!amp) { r = blink ? 25 : 0; }                                            // red blink: amp silent
-  else if (!WiFi.isConnected()) { r = 25; g = 8; }                                  // orange: no Wi-Fi
+  else if (!usbMode && !WiFi.isConnected()) { r = 25; g = 8; }                      // orange: no Wi-Fi
   else if (power) { g = 20; }                                                       // green: on
   else { b = 4; }                                                                   // dim blue: standby
   rgbLedWrite(PIN_LED, r, g, b);
@@ -599,32 +604,123 @@ static void handleButton() {
       LinkLock lock;
       bridge.togglePower();
     } else if (held >= 5000 && held <= 15000) {
-      wifiPolicy.openSetupNetwork(now);
+      if (usbMode) {  // back to Wi-Fi mode, with its setup network
+        usbMode = false;
+        saveConfig();
+        restartPending = true;
+        restartAt = now + 300;
+      } else {
+        wifiPolicy.openSetupNetwork(now);
+      }
     }
   }
   wasDown = down;
 }
 
-// ---- USB serial commands (optional, for the mini PC over USB) ----------------
+// ---- USB serial commands ------------------------------------------------------
+// One command per line; every command gets exactly one JSON line back, so the
+// controller on the mini PC can match replies to commands. Other output (boot
+// messages) never starts with '{'.
+//   state | info | on | off | toggle | vol N|+N|-N | level sub|center|rear N|+N|-N
+//   mute on|off | input 1-6 | effect 3d|21|41|none | temp | autooff MIN
+//   name NAME | raw HEX | mode usb|wifi | reboot | setup (Wi-Fi mode only)
+static void replyError(const char* msg) {
+  Serial.print("{\"error\":\"");
+  Serial.print(msg);
+  Serial.println("\"}");
+}
+
+static bool isStep(const String& v) { return v.startsWith("+") || v.startsWith("-"); }
+
 static void handleUsbCommand(String line) {
   line.trim();
-  line.toLowerCase();
   if (line.isEmpty()) return;
   const int sp = line.indexOf(' ');
-  const String cmd = sp < 0 ? line : line.substring(0, sp);
-  const String arg = sp < 0 ? "" : line.substring(sp + 1);
+  String cmd = sp < 0 ? line : line.substring(0, sp);
+  String arg = sp < 0 ? "" : line.substring(sp + 1);
+  cmd.toLowerCase();
+  arg.trim();
+  const String argLower = [&] { String a = arg; a.toLowerCase(); return a; }();
+
   if (cmd == "info") { Serial.println(infoJson()); return; }
-  if (cmd == "setup") { wifiPolicy.openSetupNetwork(millis()); Serial.println("{\"ok\":true}"); return; }
+  if (cmd == "reboot") {
+    Serial.println("{\"ok\":true}");
+    restartPending = true;
+    restartAt = millis() + 300;
+    return;
+  }
+  if (cmd == "mode") {
+    if (argLower != "usb" && argLower != "wifi") return replyError("mode must be usb or wifi");
+    const bool want = argLower == "usb";
+    if (want != usbMode) {
+      usbMode = want;
+      saveConfig();
+      restartPending = true;  // apply on a clean boot
+      restartAt = millis() + 500;
+    }
+    Serial.println(infoJson());
+    return;
+  }
+  if (cmd == "name") {
+    if (arg.isEmpty()) return replyError("name required");
+    cfgName = sanitizeName(arg);
+    saveConfig();
+    if (!usbMode) applyHostname();
+    Serial.println(infoJson());
+    return;
+  }
+  if (cmd == "setup") {
+    if (usbMode) return replyError("setup network is not available in usb mode");
+    wifiPolicy.openSetupNetwork(millis());
+    Serial.println(infoJson());
+    return;
+  }
   {
     LinkLock lock;
-    if (cmd == "on") bridge.powerOn();
-    else if (cmd == "off") bridge.powerOff();
-    else if (cmd == "toggle") bridge.togglePower();
-    else if (cmd == "vol") (arg.startsWith("+") || arg.startsWith("-")) ? bridge.stepVolume(arg.toInt()) : bridge.setVolume(arg.toInt());
-    else if (cmd == "input") bridge.selectInput(arg.toInt());
-    else if (cmd == "mute") bridge.setMute(argBool(arg));
-    else if (cmd != "state") { Serial.println("{\"error\":\"unknown command\"}"); return; }
+    if (cmd == "state") {
+    } else if (cmd == "on") {
+      bridge.powerOn();
+    } else if (cmd == "off") {
+      bridge.powerOff();
+    } else if (cmd == "toggle") {
+      bridge.togglePower();
+    } else if (cmd == "vol") {
+      if (arg.isEmpty()) return replyError("vol needs a value");
+      isStep(arg) ? bridge.stepVolume(arg.toInt()) : bridge.setVolume(arg.toInt());
+    } else if (cmd == "level") {
+      const int sp2 = argLower.indexOf(' ');
+      const String ch = sp2 < 0 ? argLower : argLower.substring(0, sp2);
+      const String v = sp2 < 0 ? "" : argLower.substring(sp2 + 1);
+      if ((ch != "sub" && ch != "center" && ch != "rear") || v.isEmpty())
+        return replyError("level sub|center|rear VALUE");
+      isStep(v) ? bridge.stepLevel(ch[0], v.toInt()) : bridge.setLevel(ch[0], v.toInt());
+    } else if (cmd == "mute") {
+      bridge.setMute(argBool(argLower));
+    } else if (cmd == "input") {
+      const int in = arg.toInt();
+      if (in < 1 || in > 6) return replyError("input must be 1..6");
+      bridge.selectInput(in);
+    } else if (cmd == "effect") {
+      if (argLower == "3d") bridge.selectEffect(z906::EFFECT_3D);
+      else if (argLower == "21") bridge.selectEffect(z906::EFFECT_21);
+      else if (argLower == "41") bridge.selectEffect(z906::EFFECT_41);
+      else if (argLower == "none") bridge.selectEffect(z906::EFFECT_NONE);
+      else return replyError("effect must be 3d, 21, 41 or none");
+    } else if (cmd == "temp") {
+      bridge.requestTemperature();
+      bridge.requestInputLevel();
+    } else if (cmd == "autooff") {
+      cfgAutoOff = constrain(arg.toInt(), 0, 1440);
+      bridge.setAutoOffMinutes(cfgAutoOff);
+    } else if (cmd == "raw") {
+      const long b = strtol(arg.c_str(), nullptr, 16);
+      if (arg.isEmpty() || b < 0 || b > 0xFF) return replyError("raw needs a hex byte");
+      bridge.sendRaw(uint8_t(b));
+    } else {
+      return replyError("unknown command");
+    }
   }
+  if (cmd == "autooff") saveConfig();
   Serial.println(stateJson());
 }
 
@@ -633,7 +729,7 @@ static void handleUsbSerial() {
   while (Serial.available()) {
     const char c = char(Serial.read());
     if (c == '\n' || c == '\r') { handleUsbCommand(line); line = ""; }
-    else if (line.length() < 64) line += c;
+    else if (line.length() < 128) line += c;
   }
 }
 
@@ -659,10 +755,6 @@ void setup() {
   xTaskCreatePinnedToCore(relayTask, "z906relay", 6144, nullptr, 5, nullptr, 1);
 
   // Identity from the MAC address.
-  WiFi.persistent(false);
-  WiFi.onEvent(onWifiEvent);
-  WiFi.setHostname(cfgName.c_str());
-  WiFi.mode(WIFI_STA);
   // Factory MAC from eFuse: valid before the Wi-Fi driver has started.
   const uint64_t efuse = ESP.getEfuseMac();
   uint8_t mac[6];
@@ -671,6 +763,18 @@ void setup() {
   snprintf(id, sizeof id, "%02X%02X%02X", mac[3], mac[4], mac[5]);
   deviceId = id;
   apSsid = "Z906-Setup-" + deviceId.substring(2);
+
+  if (usbMode) {
+    // Controlled by the mini PC over USB: no radio at all.
+    WiFi.mode(WIFI_OFF);
+    Serial.printf("Z906 bridge %s, id %s, USB mode (Wi-Fi off)\n", FW_VERSION, deviceId.c_str());
+    return;
+  }
+
+  WiFi.persistent(false);
+  WiFi.onEvent(onWifiEvent);
+  WiFi.setHostname(cfgName.c_str());
+  WiFi.mode(WIFI_STA);
 
   setupPages();
   setupSpeakerApi();
@@ -689,10 +793,12 @@ void setup() {
 }
 
 void loop() {
-  wifiTick();
-  if (apActive) dns.processNextRequest();
-  ArduinoOTA.handle();
-  server.handleClient();
+  if (!usbMode) {
+    wifiTick();
+    if (apActive) dns.processNextRequest();
+    ArduinoOTA.handle();
+    server.handleClient();
+  }
   handleButton();
   handleUsbSerial();
   updateLed();
