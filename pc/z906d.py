@@ -31,8 +31,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import serial
 import serial.tools.list_ports
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 log = logging.getLogger("z906d")
+
+# Last log lines and auto-on status, served at /api/diag for remote troubleshooting.
+import collections  # noqa: E402
+
+LOG_TAIL = collections.deque(maxlen=200)
+AUTO_ON = {"enabled": False, "status": "off", "peak": 0.0, "devices": [], "lastStart": None}
+
+
+class _TailHandler(logging.Handler):
+    def emit(self, record):
+        LOG_TAIL.append(self.format(record))
 
 INPUT_NAMES = {1: "5.1 3.5mm", 2: "RCA", 3: "Optical 1", 4: "Optical 2", 5: "Coax", 6: "AUX"}
 
@@ -55,6 +66,8 @@ class AtomLink:
         self.cond = threading.Condition()
         self.info = None
         self.state = None
+        self.state_at = 0.0
+        self.pending = {}  # field -> (value, expires): changes sent but not yet reported by the amp
         self.last_ok = 0.0
         self.stop = False
 
@@ -96,7 +109,9 @@ class AtomLink:
         buf = b""
         while not self.stop and self.ser is s:
             try:
-                chunk = s.read(256)
+                # Read what has arrived (at least 1 byte): read(256) would wait
+                # for the 0.2 s timeout on every reply shorter than 256 bytes.
+                chunk = s.read(s.in_waiting or 1)
             except Exception as e:
                 log.warning("serial read failed: %s", e)
                 self.close()
@@ -136,6 +151,7 @@ class AtomLink:
         self.last_ok = time.time()
         if "power" in reply:
             self.state = reply
+            self.state_at = time.time()
         elif "mode" in reply:
             self.info = reply
         return reply
@@ -168,6 +184,28 @@ class AtomLink:
                 if time.time() - self.last_ok > 10:
                     self.close()
             time.sleep(poll)
+
+    def expect(self, **fields):
+        """Remember values just sent, so replies show them before the amp confirms."""
+        until = time.time() + 2.0
+        for k, v in fields.items():
+            self.pending[k] = (v, until)
+
+    def overlay(self, st):
+        st = dict(st)
+        now = time.time()
+        for k, (v, until) in list(self.pending.items()):
+            if now > until or st.get(k) == v:
+                self.pending.pop(k, None)
+            else:
+                st[k] = v
+        return st
+
+    def fresh_state(self, max_age=0.3):
+        """State for HTTP clients: shared between clients polling at the same time."""
+        if self.state is None or time.time() - self.state_at > max_age:
+            self.command("state")
+        return self.overlay(self.state)
 
     @property
     def online(self):
@@ -215,14 +253,31 @@ class Api(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _cmd(self, cmd):
+    def _cmd(self, cmd, **expect):
         try:
             r = self.atom.command(cmd)
         except Exception as e:
             return self._send(503, {"error": f"bridge not connected: {e}"})
         if "error" in r:
             return self._send(400, r)
+        if "power" in r:
+            if expect:
+                self.atom.expect(**expect)
+            r = self.atom.overlay(r)
         return self._send(200, r)
+
+    def _level(self, field, p):
+        """Absolute or relative level change; the reply already shows the new value."""
+        cur = self.atom.overlay(self.atom.state or {}).get(field, 0)
+        if "value" in p:
+            target = int(p["value"])
+        elif "delta" in p:
+            target = cur + int(p["delta"])
+        else:
+            return None
+        target = max(0, min(43, target))
+        cmd = f"vol {target}" if field == "volume" else f"level {field} {target}"
+        return self._cmd(cmd, **{field: target})
 
     def do_GET(self):
         self._route()
@@ -254,29 +309,31 @@ class Api(BaseHTTPRequestHandler):
             })
             return self._send(200, info)
         if path == "/api/state":
-            return self._cmd("state")
+            try:
+                return self._send(200, a.fresh_state())
+            except Exception as e:
+                return self._send(503, {"error": f"bridge not connected: {e}"})
+        if path == "/api/diag":
+            return self._send(200, {"version": VERSION, "autoOn": AUTO_ON, "log": list(LOG_TAIL)})
         if path == "/api/power":
             on = p.get("on", "toggle")
-            return self._cmd("toggle" if on in ("", "toggle") else ("on" if on in ("1", "on", "true") else "off"))
+            if on in ("", "toggle"):
+                return self._cmd("toggle")
+            want = on in ("1", "on", "true")
+            return self._cmd("on" if want else "off", power=want)
         if path == "/api/volume":
-            if "value" in p:
-                return self._cmd(f"vol {int(p['value'])}")
-            if "delta" in p:
-                return self._cmd(f"vol {int(p['delta']):+d}")
-            return self._send(400, {"error": "value or delta required"})
+            return self._level("volume", p) or self._send(400, {"error": "value or delta required"})
         if path == "/api/level":
             ch = p.get("ch")
             if ch not in ("sub", "center", "rear"):
                 return self._send(400, {"error": "ch must be sub, center or rear"})
-            if "value" in p:
-                return self._cmd(f"level {ch} {int(p['value'])}")
-            if "delta" in p:
-                return self._cmd(f"level {ch} {int(p['delta']):+d}")
-            return self._send(400, {"error": "value or delta required"})
+            return self._level(ch, p) or self._send(400, {"error": "value or delta required"})
         if path == "/api/mute":
-            return self._cmd("mute " + ("on" if p.get("on") in ("1", "on", "true") else "off"))
+            on = p.get("on") in ("1", "on", "true")
+            return self._cmd("mute " + ("on" if on else "off"), mute=on)
         if path == "/api/input":
-            return self._cmd(f"input {p.get('value', '')}")
+            v = p.get("value", "")
+            return self._cmd(f"input {v}", **({"input": int(v)} if v.isdigit() else {}))
         if path == "/api/effect":
             return self._cmd(f"effect {p.get('value', '')}")
         if path == "/api/temp":
@@ -337,45 +394,97 @@ def linux_playing(card=None):
     return False
 
 
-def make_windows_detector(threshold):
-    from ctypes import POINTER, cast
+class WindowsAudio:
+    """Peak level of every active playback device (not only the default one).
 
-    from comtypes import CLSCTX_ALL, CoInitialize
-    from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
+    The device list is rebuilt every 30 s and after any error, so a device that
+    is switched, unplugged or comes back from sleep is picked up again."""
 
-    CoInitialize()
-    speakers = AudioUtilities.GetSpeakers()
-    raw = getattr(speakers, "_dev", speakers)
-    meter = cast(raw.Activate(IAudioMeterInformation._iid_, CLSCTX_ALL, None), POINTER(IAudioMeterInformation))
-    return lambda: meter.GetPeakValue() > threshold
+    def __init__(self, threshold):
+        self.threshold = threshold
+        self.meters = []
+        self.built = 0.0
+        from comtypes import CoInitializeEx
+        try:
+            CoInitializeEx(0)  # COINIT_MULTITHREADED, needed in a worker thread
+        except OSError:
+            pass  # already initialised in this thread
+
+    def _build(self):
+        from ctypes import POINTER, cast
+
+        import comtypes
+        from comtypes import CLSCTX_ALL
+        from pycaw.constants import CLSID_MMDeviceEnumerator
+        from pycaw.pycaw import IAudioMeterInformation, IMMDeviceEnumerator
+
+        enum = comtypes.CoCreateInstance(CLSID_MMDeviceEnumerator, IMMDeviceEnumerator,
+                                         comtypes.CLSCTX_INPROC_SERVER)
+        coll = enum.EnumAudioEndpoints(0, 1)  # eRender, DEVICE_STATE_ACTIVE
+        meters, names = [], []
+        for i in range(coll.GetCount()):
+            dev = coll.Item(i)
+            if dev is None:
+                continue
+            try:
+                m = cast(dev.Activate(IAudioMeterInformation._iid_, CLSCTX_ALL, None),
+                         POINTER(IAudioMeterInformation))
+                meters.append(m)
+                names.append(dev.GetId())
+            except Exception as e:  # a device that can't be metered
+                log.debug("audio device skipped: %s", e)
+        self.meters = meters
+        self.built = time.time()
+        AUTO_ON["devices"] = names
+        log.info("auto-on: watching %d playback device(s)", len(meters))
+
+    def __call__(self):
+        if not self.meters or time.time() - self.built > 30:
+            self._build()
+        try:
+            peak = max((m.GetPeakValue() for m in self.meters), default=0.0)
+        except Exception:
+            self.meters = []
+            raise
+        AUTO_ON["peak"] = round(peak, 4)
+        return peak > self.threshold
 
 
 def auto_on(atom, input_no, card, threshold):
-    if sys.platform.startswith("win"):
-        playing = make_windows_detector(threshold)
-    else:
-        playing = lambda: linux_playing(card)  # noqa: E731
+    AUTO_ON.update(enabled=True, status="starting", input=input_no)
+    playing = None
     log.info("auto-on: watching audio output%s", f", input {INPUT_NAMES[input_no]}" if input_no else "")
     was = False
+    errors = 0
     while True:
         try:
+            if playing is None:
+                playing = WindowsAudio(threshold) if sys.platform.startswith("win") else (lambda: linux_playing(card))
             now = playing()
+            AUTO_ON["status"] = "playing" if now else "silent"
+            errors = 0
         except Exception as e:
-            log.warning("audio check failed: %s", e)
+            errors += 1
+            AUTO_ON["status"] = f"error: {e}"
+            if errors in (1, 10) or errors % 300 == 0:  # don't flood the log
+                log.warning("auto-on: audio check failed: %s", e)
             now = False
         # Only when playback starts: switching off from the app while music
         # plays won't be undone.
         if now and not was:
             try:
                 st = atom.command("state")
+                AUTO_ON["lastStart"] = time.strftime("%Y-%m-%d %H:%M:%S")
                 if not st.get("power"):
-                    log.info("playback started -> switching on")
+                    log.info("auto-on: playback started -> switching on")
                     atom.command("on")
-                if input_no and st.get("input") != input_no:
+                    time.sleep(3)  # power-on sequence takes ~2 s
+                if input_no and atom.command("state").get("input") != input_no:
+                    log.info("auto-on: selecting input %s", INPUT_NAMES[input_no])
                     atom.command(f"input {input_no}")
             except Exception as e:
                 log.warning("auto-on failed: %s", e)
-                now = False
+                now = False  # try again next second
         was = now
         time.sleep(1)
 
@@ -400,6 +509,9 @@ def main():
         handlers = [RotatingFileHandler(args.log_file, maxBytes=1_000_000, backupCount=2, encoding="utf-8")]
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, handlers=handlers,
                         format="%(asctime)s %(levelname)s %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
+    tail = _TailHandler()
+    tail.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%H:%M:%S"))
+    logging.getLogger().addHandler(tail)
 
     atom = AtomLink(args.serial, keep_wifi=args.keep_wifi)
     threading.Thread(target=atom.run, daemon=True).start()

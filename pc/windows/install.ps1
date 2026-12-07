@@ -93,11 +93,16 @@ try {
     Write-Host '  Enter the Z906 input this PC is connected to:'
     Write-Host '  1 = 5.1 3.5mm, 2 = RCA, 3 = Optical 1, 4 = Optical 2, 5 = Coax, 6 = AUX'
     $inp = Read-Host '  Input number (or just Enter for no auto-on)'
-    $httpPort = 80
-    if (Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue) {
-        $httpPort = 8080
-        Write-Warning 'Port 80 is already used by another program on this PC: using port 8080 (enter <ip>:8080 in the app).'
+    # Keep the port of an earlier install; otherwise the first free one (80 is what the app expects).
+    $candidates = @(80, 8080, 8081, 8082, 8090)
+    $prevTask = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+    if ($prevTask -and $prevTask.Actions[0].Arguments -match '--http-port (\d+)') { $candidates = @([int]$Matches[1]) + $candidates }
+    $httpPort = $null
+    foreach ($c in $candidates) {
+        if (-not (Get-NetTCPConnection -LocalPort $c -State Listen -ErrorAction SilentlyContinue)) { $httpPort = $c; break }
     }
+    if (-not $httpPort) { throw 'Ports 80, 8080, 8081, 8082 and 8090 are all in use.' }
+    if ($httpPort -ne 80) { Write-Warning "Port 80 is used by another program on this PC: using port $httpPort (enter <ip>:$httpPort in the app)." }
     $log = Join-Path $dest 'z906d.log'
     $taskArgs = "`"$(Join-Path $dest 'z906d.py')`" --http-port $httpPort --log-file `"$log`""
     if ($inp -match '^[1-6]$') { $taskArgs += " --auto-on-input $inp" }
