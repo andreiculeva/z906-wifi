@@ -35,11 +35,11 @@ box(23.4, 4.2, 3.3, 2.6, 'Bluetooth\nreceiver 2', 'optional', dashed=True)
 
 # Power
 wire([(3.9, 9.3), (6.0, 9.3)], RED, lw=3.4, label='USB-C cable', lx=4.95, ly=9.75)
-# Atom header -> switch board
+# Atom Grove port -> switch board
 wire([(10.0, 10.6), (12.6, 10.6)], RED, label='5V', lx=11.3, ly=10.95)
 wire([(10.0, 9.9), (12.6, 9.9)], BLK, label='GND', lx=11.3, ly=10.25)
-wire([(10.0, 9.2), (12.6, 9.2)], YEL, label='G23 (CH1)', lx=11.3, ly=9.55, lc='#8d6e00')
-wire([(10.0, 8.5), (12.6, 8.5)], ORG, ls='--', label='G33 (CH2)', lx=11.3, ly=8.15)
+wire([(10.0, 9.2), (12.6, 9.2)], YEL, label='G26 (CH1)', lx=11.3, ly=9.55, lc='#8d6e00')
+wire([(10.0, 8.5), (12.6, 8.5)], ORG, ls='--', label='G32 (CH2)', lx=11.3, ly=8.15)
 # switch -> J1/J2
 wire([(16.8, 9.6), (19.0, 9.6)], RED, label='+5V_BT1', lx=17.9, ly=9.95)
 wire([(16.8, 8.9), (19.0, 8.9)], BLK, label='GND', lx=17.9, ly=8.55)
@@ -58,7 +58,7 @@ wire([(3.9, 2.5), (6.0, 2.5)], GREY, lw=2.2, label='console cable', lx=4.95, ly=
 wire([(10.0, 2.5), (12.6, 2.5)], GREY, lw=2.2, label='DE-15', lx=11.3, ly=2.9, lc='#616161')
 
 # Legend
-items = [(RED, '+5 V'), (BLK, 'GND'), (YEL, 'control G23'), (ORG, 'control G33'), (BLUE, 'USB power cable'),
+items = [(RED, '+5 V'), (BLK, 'GND'), (YEL, 'control G26'), (ORG, 'control G32'), (BLUE, 'USB power cable'),
          (GREEN, 'audio'), (GREY, 'existing Z906 wiring')]
 xs = [0.4, 2.6, 5.0, 8.9, 12.8, 17.6, 20.0]
 for (c, t), x in zip(items, xs):

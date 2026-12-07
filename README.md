@@ -22,14 +22,14 @@ Detailed printable wiring sheets: [`docs/Z906_DE15_adapter_wiring.pdf`](docs/Z90
 
 You need one **male** DE-15 for the subwoofer and one **female** DE-15 for the console cable.
 
-**1. Straight through, male ↔ female:** pins 1–11. Pin 14 is unused, so leave it unconnected.
+**1. Straight through, male ↔ female:** pins 1–11, plus the two connector shells (shield). Pin 14 is unused, so leave it unconnected. Pin 10 is unused on the amplifier side and may be left out; pin 7 isn't required but keeps the console's timing as stock.
 
 **2. Through the Atom:**
 
 | Signal | DE-15 pin | Atom Lite |
 |---|---|---|
-| Amp TX → Atom | **male** pin 12 | G32 (Grove) |
-| Atom → Amp RX | **male** pin 13 | G26 (Grove) |
+| Amp TX → Atom | **male** pin 12 | G33 |
+| Atom → Amp RX | **male** pin 13 | G23 |
 | Atom → amp "console present / power" | **male** pin 15 | G25 |
 | Console TX → Atom | **female** pin 13 | G22 |
 | Atom → Console RX | **female** pin 12 | G19 |
@@ -38,6 +38,8 @@ You need one **male** DE-15 for the subwoofer and one **female** DE-15 for the c
 
 **3. Power:** a 5 V USB-C phone charger into the Atom. **Do not connect pin 11 to the Atom.**
 
+All six signals use the Atom's 2.54 mm header (firmware 1.1.2 or newer). The Grove port (G26, G32, 5V, GND) is reserved for the Bluetooth receiver power switch.
+
 Notes:
 - Pin 15 is the console's "I'm on, power the speakers" signal. The Atom reads it from the console and drives it to the amp, which is how it can switch the speakers on or off by itself. Don't tie it to GND: that keeps the amplifier powered all the time, so it heats up.
 - Keep the Atom powered. While it's off, the console can't reach the amp. To go back to stock, plug the console straight into the subwoofer.
@@ -45,7 +47,7 @@ Notes:
 
 ## 1. Flash the Atom
 
-**Easiest, in the browser:** open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect the Atom by USB, click Connect, and flash `firmware/bin/z906_atom_v1.1.1_full.bin` at address `0x0`.
+**Easiest, in the browser:** open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect the Atom by USB, click Connect, and flash `firmware/bin/z906_atom_v1.1.2_full.bin` at address `0x0`.
 
 **Or with Arduino IDE:** install the "esp32 by Espressif" boards (3.x), select the **M5Atom** board, open `firmware/z906_atom/z906_atom.ino`, and upload. Later updates can go over Wi-Fi: pick the bridge's network port in the IDE. The OTA password is the API key (Settings → API key in the app).
 

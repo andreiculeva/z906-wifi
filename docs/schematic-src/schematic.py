@@ -17,14 +17,14 @@ def T(d, xy, text, ha='left', va='center', size=10.5, color='black', bold=False)
 
 
 def draw(path, channel=1):
-    gpio = 'G23' if channel == 1 else 'G33'
+    gpio = 'G26' if channel == 1 else 'G32'
     with schemdraw.Drawing(file=path, show=False, dpi=300) as d:
         RAIL = 9.0
 
         # ---------------- Atom Lite box
         d += elm.Rect(corner1=(-4.6, -0.6), corner2=(-1.0, 10.2), lw=1.6).at((0, 0))
         T(d, (-2.8, 6.8), 'M5Stack\nAtom Lite', ha='center', size=12)
-        T(d, (-2.8, 5.4), '(2.54 mm\nheader pins)', ha='center', size=9, color=GREY)
+        T(d, (-2.8, 5.4), '(Grove port:\nG26 · G32 · 5V · GND)', ha='center', size=9, color=GREY)
         pins = {'5V': RAIL, gpio: 4.0, 'GND': 0.6}
         for name, y in pins.items():
             T(d, (-1.25, y), name, ha='right', size=11)
@@ -36,7 +36,7 @@ def draw(path, channel=1):
 
         # ---------------- +5 V rail
         d += elm.Line().at((-1.0, RAIL)).to((10.6, RAIL)).color(RED).linewidth(1.8)
-        T(d, (2.6, RAIL + 0.45), '+5V  (charger → Atom 5V pin)', size=10, color=RED)
+        T(d, (2.6, RAIL + 0.45), '+5V  (charger → Atom Grove 5V)', size=10, color=RED)
 
         # C1 bulk capacitor near the Atom
         d += elm.Dot().at((0.8, RAIL))
@@ -48,7 +48,7 @@ def draw(path, channel=1):
         d += elm.Line().at((-1.0, 0.6)).right().length(0.8)
         d += elm.Ground()
 
-        # ---------------- Driver: G23 -> R2 -> base, R3 to GND
+        # ---------------- Driver: G26 -> R2 -> base, R3 to GND
         d += elm.Line().at((-1.0, 4.0)).to((2.2, 4.0))
         d += elm.Resistor().at((2.2, 4.0)).to((5.2, 4.0))
         T(d, (3.7, 4.65), 'R2  1 kΩ', ha='center', size=10)
@@ -118,7 +118,7 @@ def draw(path, channel=1):
         # Channel note
         T(d, (-4.6, -1.6),
           f'Channel {channel}: Atom pin {gpio}.  '
-          + ('Second receiver: build the same circuit again on G33 (Q1′, Q2′, R1′–R3′, J2); C1 is shared.'
+          + ('Second receiver: build the same circuit again on G32 (Q1′, Q2′, R1′–R3′, J2); C1 is shared.'
              if channel == 1 else ''),
           size=9.5, color=GREY)
 

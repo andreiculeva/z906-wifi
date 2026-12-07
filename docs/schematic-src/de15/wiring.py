@@ -16,10 +16,10 @@ PINS = {
     4: ('Aux R (console input, audio)', BLUE, 'thru'),
     5: ('Aux L (console input, audio)', BLUE, 'thru'),
     6: ('Ground', BLK, 'thru'),
-    7: ('Unknown (pass through)', GREY, 'thru'),
+    7: ('Not required, but recommended (pin 8 timing)', GREY, 'thru'),
     8: ('Amp presence (amp → console)', PURP, 'thru'),
     9: ('Console 3.3 V out (often absent in VGA cables)', GREY, 'thru'),
-    10: ('Unknown (pass through)', GREY, 'thru'),
+    10: ('Unused on the amp side — optional, may be left out', GREY, 'thru'),
     11: ('3.3 V supply (amp → console)  —  NOT to the Atom', RED, 'thru'),
     12: ('', ORG, 'atom'),
     13: ('', '#f9a825', 'atom'),
@@ -82,14 +82,14 @@ AX0, AX1, AY0, AY1 = 3.9, 19.5, -1.9, 0.9
 ax.add_patch(FancyBboxPatch((AX0, AY0), AX1 - AX0, AY1 - AY0, boxstyle='round,pad=0.02,rounding_size=0.3',
                             fc='#fff8e1', ec='#f57f17', lw=2))
 ax.text((AX0 + AX1) / 2, -0.45, 'M5Stack Atom Lite', ha='center', fontsize=13, weight='bold')
-ax.text((AX0 + AX1) / 2, -1.15, 'Serial relay + pin-15 power control (firmware z906_atom)',
+ax.text((AX0 + AX1) / 2, -1.15, 'All six signals on the 2.54 mm header · firmware 1.1.2 or newer',
         ha='center', fontsize=9, color='#5d4037')
 
 # routes: (pin, side, x_vertical, atom label, direction 'down' = into Atom)
 routes = [
     (15, 'm', 4.4, 'G25', 'up', 'pin 15: Atom drives\n"console present" to amp'),
-    (13, 'm', 5.1, 'G26', 'up', 'pin 13: Atom TX → amp RX'),
-    (12, 'm', 5.8, 'G32', 'down', 'pin 12: amp TX → Atom RX'),
+    (13, 'm', 5.1, 'G23', 'up', 'pin 13: Atom TX → amp RX'),
+    (12, 'm', 5.8, 'G33', 'down', 'pin 12: amp TX → Atom RX'),
     (12, 'f', 17.6, 'G19', 'up', 'pin 12: Atom TX → console RX'),
     (13, 'f', 18.3, 'G22', 'down', 'pin 13: console TX → Atom RX'),
     (15, 'f', 19.0, 'G21', 'down', 'pin 15: console "on" → Atom'),
@@ -110,8 +110,8 @@ for pin, side, xv, lbl, d, desc in routes:
         ax.annotate('', xy=(xv, ym + 0.3), xytext=(xv, ym - 0.3),
                     arrowprops=dict(arrowstyle='-|>', color=col, lw=2, mutation_scale=16))
 # route descriptions
-ax.text(6.3, y_of(12) - 0.05, 'pin 12  amp TX  →  Atom G32 (RX)', fontsize=8.8, va='center', color='#bf360c')
-ax.text(6.3, y_of(13) - 0.0, 'pin 13  amp RX  ←  Atom G26 (TX)', fontsize=8.8, va='center', color='#bf360c')
+ax.text(6.3, y_of(12) - 0.05, 'pin 12  amp TX  →  Atom G33 (RX)', fontsize=8.8, va='center', color='#bf360c')
+ax.text(6.3, y_of(13) - 0.0, 'pin 13  amp RX  ←  Atom G23 (TX)', fontsize=8.8, va='center', color='#bf360c')
 ax.text(6.3, y_of(15) + 0.0, 'pin 15  "console present"  ←  Atom G25', fontsize=8.8,
         va='center', color='#006064')
 ax.text(17.1, y_of(12) - 0.05, 'Atom G19 (TX)  →  console RX  pin 12', fontsize=8.8, va='center', ha='right',

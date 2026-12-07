@@ -12,7 +12,7 @@ def footer(canvas, doc):
     canvas.saveState()
     canvas.setFont('DV', 7.5)
     canvas.setFillColor(MUTED)
-    canvas.drawString(MARGIN, 8 * mm, 'Z906 Wi-Fi bridge · DE-15 adapter wiring (console ↔ Atom Lite ↔ subwoofer) · rev. 1.0 · 7 Dec 2026')
+    canvas.drawString(MARGIN, 8 * mm, 'Z906 Wi-Fi bridge · DE-15 adapter wiring (console ↔ Atom Lite ↔ subwoofer) · rev. 1.1 · 7 Dec 2026')
     canvas.drawRightString(PAGE[0] - MARGIN, 8 * mm, f'Sheet {doc.page} of {SHEETS}')
     canvas.setStrokeColor(LINE)
     canvas.line(MARGIN, 11 * mm, PAGE[0] - MARGIN, 11 * mm)
@@ -84,12 +84,13 @@ def build(out):
         ['3', 'Audio ground', 'Audio ground', 'Straight through'],
         ['4, 5', '—', 'Aux R, L (console\'s 3.5 mm input)', 'Straight through'],
         ['6', 'Ground', 'Ground', 'Straight through + <b>Atom GND</b>'],
-        ['7, 10', 'Unknown', 'Unknown', 'Straight through'],
+        ['7', 'Unknown (not required)', 'Unknown (not required)', 'Straight through; recommended, keeps pin 8 timing as stock'],
+        ['10', 'Unused', 'Unknown (not required)', 'Optional: may be left unconnected'],
         ['8', 'Outputs 3.3 V briefly at power-up/comms start', 'Pull-up; amplifier presence', 'Straight through'],
         ['9', 'Unused', '3.3 V out when powered (not required)', 'Straight through (may be missing in VGA cables)'],
         ['11', '3.3 V supply', 'Power supply input', 'Straight through. <b>Never to the Atom.</b>'],
-        ['12', '<b>TX</b>', '<b>RX</b>', 'Male 12 → Atom <b>G32</b> · Atom <b>G19</b> → female 12'],
-        ['13', '<b>RX</b>', '<b>TX</b>', 'Atom <b>G26</b> → male 13 · female 13 → Atom <b>G22</b>'],
+        ['12', '<b>TX</b>', '<b>RX</b>', 'Male 12 → Atom <b>G33</b> · Atom <b>G19</b> → female 12'],
+        ['13', '<b>RX</b>', '<b>TX</b>', 'Atom <b>G23</b> → male 13 · female 13 → Atom <b>G22</b>'],
         ['14', 'Unused', 'Unused', 'Not connected'],
         ['15', 'Pull-up; "console present" (low = power the speakers)', 'Pulls to 0 V while on',
          'Female 15 → Atom <b>G21</b> · Atom <b>G25</b> → male 15'],
@@ -105,19 +106,21 @@ def build(out):
         ['W3', 'Male 3', 'Female 3', 'black', 'Audio ground'],
         ['W4–W5', 'Male 4, 5', 'Female 4, 5', 'blue / white', 'Aux audio from the console'],
         ['W6', 'Male 6', 'Female 6', 'black', 'Ground'],
-        ['W7–W10', 'Male 7, 8, 9, 10', 'Female 7, 8, 9, 10', 'grey / purple (8)', 'Pass through, one wire each'],
+        ['W7–W10', 'Male 7, 8, 9, 10', 'Female 7, 8, 9, 10', 'grey / purple (8)', 'One wire each; W10 (pin 10) is optional'],
         ['W11', 'Male 11', 'Female 11', 'red', '3.3 V to the console'],
-        ['W12', 'Male 12', 'Atom <b>G32</b> (Grove port)', 'orange', 'Amp → Atom serial'],
-        ['W13', 'Atom <b>G26</b> (Grove port)', 'Male 13', 'yellow', 'Atom → amp serial'],
+        ['W12', 'Male 12', 'Atom <b>G33</b> (header)', 'orange', 'Amp → Atom serial'],
+        ['W13', 'Atom <b>G23</b> (header)', 'Male 13', 'yellow', 'Atom → amp serial'],
         ['W14', 'Atom <b>G25</b> (header)', 'Male 15', 'green', 'Power-on signal to the amp'],
         ['W15', 'Atom <b>G19</b> (header)', 'Female 12', 'orange', 'Atom → console serial'],
         ['W16', 'Female 13', 'Atom <b>G22</b> (header)', 'yellow', 'Console → Atom serial'],
         ['W17', 'Female 15', 'Atom <b>G21</b> (header)', 'green', 'Console "on" signal'],
         ['W18', 'Male 6', 'Atom <b>GND</b> (header)', 'black', 'Second wire in the pin-6 terminal'],
+        ['W19', 'Male shell terminal (GND)', 'Female shell terminal (GND)', 'black', 'Cable shield, as in the original cable'],
     ]
     s.append(table(wires, [20 * mm, 52 * mm, 58 * mm, 32 * mm, W - 162 * mm]))
-    s.append(Paragraph('Pin 14 is not connected. The Atom\'s 5V and 3V3 pins are not used by this adapter '
-                       '(5V feeds only the Bluetooth switch board, if fitted). '
+    s.append(Paragraph('Pin 14 is not connected; pin 10 may be left out (unused on the amplifier side). '
+                       'The adapter uses only the Atom\'s 2.54 mm header; its 5V and 3V3 pins stay unused. '
+                       'The Grove port (G26, G32, 5V, GND) is left free for the Bluetooth switch board. '
                        '<b>Optional protection:</b> a 1 kΩ resistor in series with each serial wire '
                        '(W12, W13, W15, W16), near the Atom. It limits current if a wire is misplaced or the Atom is '
                        'unpowered while the subwoofer is on.', SMALL))
@@ -127,8 +130,7 @@ def build(out):
         ['1', 'DE-15 (VGA) <b>male</b> breakout with screw terminals', 'Search "VGA male breakout terminal board"'],
         ['1', 'DE-15 (VGA) <b>female</b> breakout with screw terminals', 'Search "VGA female breakout terminal board"'],
         ['1', 'M5Stack Atom Lite', 'With the z906_atom firmware (repository, firmware/bin)'],
-        ['1', 'Grove (HY2.0-4P) to 2.54 mm female jumper cable', 'For G26 and G32, which are only on the Grove port'],
-        ['5', '2.54 mm female jumper wires', 'For G19, G21, G22, G25 and GND on the Atom header'],
+        ['7', '2.54 mm female jumper wires', 'For G19, G21, G22, G23, G25, G33 and GND on the Atom header'],
         ['~2 m', 'Hook-up wire, 0.14–0.25 mm² (AWG 26–24), several colours', 'Bootlace ferrules help in screw terminals'],
         ['1', '5 V / ≥ 2 A USB charger + USB-C cable', 'Isolated, branded; shared with the Bluetooth switch board'],
         ['opt.', '4 × 1 kΩ resistors, small enclosure', 'Protection resistors (see above); a box for the two breakouts and the Atom'],
@@ -140,10 +142,10 @@ def build(out):
     s.append(Paragraph('Sheet 5 — Assembly, checks and first power-up', H2))
     checks = [
         ['Continuity check (multimeter beep mode, nothing plugged in, Atom disconnected)', 'Expected'],
-        ['Male pin <i>n</i> ↔ female pin <i>n</i>, for n = 1 … 11', 'beep (each one)'],
+        ['Male pin <i>n</i> ↔ female pin <i>n</i>, for n = 1 … 11 (skip 10 if not wired) · male shell ↔ female shell', 'beep (each one)'],
         ['Male 12 ↔ female 12 · male 13 ↔ female 13 · male 15 ↔ female 15 · male 14 ↔ female 14', '<b>no</b> beep'],
         ['Pin 11 ↔ pin 6 (on both breakouts) · each pin ↔ its neighbours', '<b>no</b> beep'],
-        ['Then connect the Atom: male 12 ↔ G32 · male 13 ↔ G26 · male 15 ↔ G25 · female 12 ↔ G19 · female 13 ↔ G22 · '
+        ['Then connect the Atom: male 12 ↔ G33 · male 13 ↔ G23 · male 15 ↔ G25 · female 12 ↔ G19 · female 13 ↔ G22 · '
          'female 15 ↔ G21 · male 6 ↔ GND', 'beep (each one)'],
     ]
     s.append(table(checks, [W - 40 * mm, 40 * mm]))
@@ -159,7 +161,7 @@ def build(out):
             'reads ≈ 3.3 V with the speakers off and ≈ 0 V with them on.'], col3, color=GREEN,
             bg=colors.HexColor('#f1f8f2')),
         note_box('Troubleshooting', [
-            '• <b>App: "amplifier not answering"</b> (LED blinks red): male 12/13 are swapped, G32/G26 are swapped, '
+            '• <b>App: "amplifier not answering"</b> (LED blinks red): male 12/13 are swapped, G33/G23 are swapped, '
             'or W18 (GND) is missing.',
             '• <b>Console shows 3 input LEDs (error)</b>: no serial reply. Check W15/W16 (female 12/13 ↔ G19/G22), '
             'and that the Atom is powered.',

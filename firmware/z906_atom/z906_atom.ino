@@ -26,11 +26,13 @@
 #include "wifi_policy.h"
 #include "z906_link.h"
 
-#define FW_VERSION "1.1.1"
+#define FW_VERSION "1.1.2"
 
 // ---- Pins (Atom Lite) -------------------------------------------------------
-static const int PIN_AMP_RX = 32;     // <- amp DE-15 pin 12 (amp TX)      [Grove]
-static const int PIN_AMP_TX = 26;     // -> amp DE-15 pin 13 (amp RX)      [Grove]
+// All six DE-15 signals use the Atom Lite's 2.54 mm header. The Grove port
+// (G26, G32, 5V, GND) is left for the Bluetooth receiver power switch.
+static const int PIN_AMP_RX = 33;     // <- amp DE-15 pin 12 (amp TX)
+static const int PIN_AMP_TX = 23;     // -> amp DE-15 pin 13 (amp RX)
 static const int PIN_CON_RX = 22;     // <- console DE-15 pin 13 (console TX)
 static const int PIN_CON_TX = 19;     // -> console DE-15 pin 12 (console RX)
 static const int PIN_CON_EN = 21;     // <- console DE-15 pin 15 (low = console on)
