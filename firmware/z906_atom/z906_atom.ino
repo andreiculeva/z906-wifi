@@ -28,7 +28,7 @@
 #include "wifi_policy.h"
 #include "z906_link.h"
 
-#define FW_VERSION "1.3.0"
+#define FW_VERSION "1.3.2"
 
 // ---- Pins (Atom Lite) -------------------------------------------------------
 // All six DE-15 signals use the Atom Lite's 2.54 mm header. The Grove port
@@ -41,6 +41,9 @@ static const int PIN_CON_EN = 21;     // <- console DE-15 pin 15 (low = console 
 static const int PIN_AMP_EN = 25;     // -> amp DE-15 pin 15 (open drain, low = on)
 static const int PIN_LED = 27;        // built-in SK6812 RGB LED
 static const int PIN_BUTTON = 39;     // built-in button (active low)
+static const int PIN_IR = 12;         // built-in IR LED (strapping pin: only driven after boot)
+// Z906 remote POWER button, NEC, sent MSB first (same value as IRremoteESP8266 sendNEC).
+static const uint32_t IR_POWER_CODE = 0x400501FE;
 
 static const uint32_t BAUD = 57600;
 static const char* AP_PASSWORD = "z906setup";
@@ -49,9 +52,14 @@ static const char* AP_PASSWORD = "z906setup";
 static HardwareSerial& ampSerial = Serial1;
 static HardwareSerial& conSerial = Serial2;
 
+// The relay core asks for an IR press from its own task; the ~70 ms
+// transmission runs in loop() so serial relaying is never held up.
+static volatile bool irRequest = false;
+
 static z906::Link bridge(z906::Io{
     [](uint8_t b) { ampSerial.write(b); },
     [](uint8_t b) { conSerial.write(b); },
+    [] { irRequest = true; },
 });
 static SemaphoreHandle_t linkMutex;
 
@@ -69,6 +77,7 @@ static String cfgSsid, cfgPass, cfgName;
 static uint32_t cfgAutoOff = 30;
 // USB mode: Wi-Fi off, controlled over USB serial by the mini PC service (pc/z906d.py).
 static bool usbMode = false;
+static bool cfgIr = true;  // remote on/off via the console's IR receiver
 
 // Wi-Fi.
 static z906::WifiPolicy wifiPolicy;
@@ -81,6 +90,32 @@ static volatile uint32_t disconnectCount = 0;
 static volatile int lastDisconnectReason = 0;
 static bool restartPending = false;
 static uint32_t restartAt = 0;
+
+// ---- Infrared (Z906 remote codes to the console's IR window) -------------------
+// NEC frame built as RMT symbols: hardware timing, so the relay task can't
+// disturb it. 1 tick = 1 us; the 38 kHz carrier is added by the RMT.
+static void sendIrNec(uint32_t code) {
+  static bool ready = false;
+  if (!ready) {
+    ready = rmtInit(PIN_IR, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, 1000000) &&
+            rmtSetCarrier(PIN_IR, true, true, 38000, 0.33f);
+    if (!ready) return;
+  }
+  rmt_data_t f[34];
+  f[0] = {9000, 1, 4500, 0};  // leader
+  for (int i = 0; i < 32; i++) {
+    const bool one = (code >> (31 - i)) & 1;  // MSB first
+    f[1 + i] = {560, 1, uint16_t(one ? 1690 : 560), 0};
+  }
+  f[33] = {560, 1, 560, 0};  // stop bit
+  rmtWrite(PIN_IR, f, RMT_SYMBOLS_OF(f), 200);
+}
+
+static void handleIr() {
+  if (!irRequest) return;
+  irRequest = false;
+  sendIrNec(IR_POWER_CODE);
+}
 
 // ---- Relay task --------------------------------------------------------------
 static void setAmpEnable(bool on) {
@@ -118,6 +153,7 @@ static void loadConfig() {
   cfgName = prefs.getString("name", "z906");
   cfgAutoOff = prefs.getUInt("autooff", 30);
   usbMode = prefs.getBool("usb", false);
+  cfgIr = prefs.getBool("ir", true);
   prefs.end();
 }
 
@@ -129,6 +165,7 @@ static void saveConfig() {
   prefs.putString("name", cfgName);
   prefs.putUInt("autooff", cfgAutoOff);
   prefs.putBool("usb", usbMode);
+  prefs.putBool("ir", cfgIr);
   prefs.end();
 }
 
@@ -193,7 +230,7 @@ static const char* decodeName(uint8_t d) {
 
 static String stateJson() {
   z906::State s;
-  bool power, console, remote, pending, busy;
+  bool power, console, remote, pending, busy, powerPending;
   uint32_t autoOff;
   {
     LinkLock lock;
@@ -203,19 +240,21 @@ static String stateJson() {
     remote = bridge.remoteSession();
     pending = bridge.consoleStandbyPending();
     busy = bridge.busy();
+    powerPending = bridge.powerPending();
     autoOff = bridge.autoOffMinutes();
   }
   char buf[760];
   snprintf(buf, sizeof buf,
            "{\"power\":%s,\"console\":%s,\"remote\":%s,\"standbyPending\":%s,"
-           "\"busy\":%s,\"amp\":%s,\"valid\":%s,\"volume\":%u,\"sub\":%u,"
+           "\"busy\":%s,\"powerPending\":%s,\"ir\":%s,\"amp\":%s,\"valid\":%s,\"volume\":%u,\"sub\":%u,"
            "\"center\":%u,\"rear\":%u,\"input\":%u,\"mute\":%s,\"effect\":%u,"
            "\"effects\":[%u,%u,%u,%u,%u,%u],\"decode\":\"%s\",\"autoStandby\":%s,"
            "\"idle\":%lu,\"temps\":[%d,%d,%d],\"inputLevel\":%lu,\"autoOff\":%lu,"
            "\"rssi\":%d,\"uptime\":%lu,\"id\":\"%s\",\"name\":\"%s\",\"version\":\"" FW_VERSION "\"}",
            power ? "true" : "false", console ? "true" : "false",
            remote ? "true" : "false", pending ? "true" : "false",
-           busy ? "true" : "false", s.ampResponding ? "true" : "false",
+           busy ? "true" : "false", powerPending ? "true" : "false",
+           cfgIr ? "true" : "false", s.ampResponding ? "true" : "false",
            s.statusValid ? "true" : "false", s.volume, s.sub, s.center, s.rear,
            s.input, s.mute ? "true" : "false", s.effects[s.input], s.effects[1],
            s.effects[2], s.effects[3], s.effects[4], s.effects[5], s.effects[6],
@@ -669,6 +708,23 @@ static void handleUsbCommand(String line) {
     Serial.println(infoJson());
     return;
   }
+  if (cmd == "ir") {
+    // ir on|off: use IR for remote power (saved). ir test: one POWER press, nothing else.
+    if (argLower == "test") {
+      irRequest = true;
+      Serial.println("{\"ok\":true,\"ir\":\"sent\"}");
+      return;
+    }
+    if (argLower != "on" && argLower != "off") return replyError("ir on|off|test");
+    cfgIr = argLower == "on";
+    saveConfig();
+    {
+      LinkLock lock;
+      bridge.setIrEnabled(cfgIr);
+    }
+    Serial.println(stateJson());
+    return;
+  }
   if (cmd == "setup") {
     if (usbMode) return replyError("setup network is not available in usb mode");
     wifiPolicy.openSetupNetwork(millis());
@@ -748,6 +804,7 @@ void setup() {
 
   loadConfig();
   bridge.setAutoOffMinutes(cfgAutoOff);
+  bridge.setIrEnabled(cfgIr);
 
   // The relay runs on its own high-priority task, so it keeps working no
   // matter what Wi-Fi or the web server are doing.
@@ -799,6 +856,7 @@ void loop() {
     ArduinoOTA.handle();
     server.handleClient();
   }
+  handleIr();
   handleButton();
   handleUsbSerial();
   updateLed();

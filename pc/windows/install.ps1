@@ -1,12 +1,12 @@
 # Z906 controller installer for Windows (run through install.cmd, as administrator).
 # Installs Python if needed, the Python packages, flashes the Atom to firmware
-# 1.3.0 if it is older, and starts the controller now and at every logon.
+# 1.3.2 if it is older, and starts the controller now and at every logon.
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dest = Join-Path $env:ProgramData 'Z906'
 $taskName = 'Z906 controller'
-$fwVersion = '1.3.0'
-$fwFile = 'z906_atom_v1.3.0_ota.bin'
+$fwVersion = '1.3.2'
+$fwFile = 'z906_atom_v1.3.2_ota.bin'
 # Works both from the release folder (files next to this script) and from a
 # clone of the repository (pc\z906d.py, firmware\bin\...).
 function Find-File($names) { foreach ($n in $names) { $p = Join-Path $here $n; if (Test-Path $p) { return (Resolve-Path $p).Path } }; throw "Missing file: $($names[0])" }

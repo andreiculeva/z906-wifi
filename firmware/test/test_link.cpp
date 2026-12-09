@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstdio>
 #include <deque>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -254,14 +255,17 @@ static void test_console_off_clears_remote() {
 }
 
 static void test_power_off_while_console_on() {
-  std::puts("remote off while console on: speakers cut, console sent to standby");
+  std::puts("remote off while console on, no IR: muted at once, console sent to standby");
   Harness h;
   h.consolePinLow = true;
   h.settle();
   h.link.powerOff();
-  h.run(5);
-  CHECK(!h.link.ampEnable());
+  h.run(20);
+  CHECK(h.link.ampEnable());          // amp stays powered: no console error
+  CHECK(!h.link.power());             // but reported off
+  CHECK(h.amp.mute == 1);             // and silent
   CHECK(h.link.consoleStandbyPending());
+  h.consoleGot.clear();  // the mute echo went to the console
   h.consoleSend({0x31});
   h.run(50);
   // The console's idle read is answered by the Atom with a huge idle time.
@@ -275,6 +279,12 @@ static void test_power_off_while_console_on() {
   int idleReadsAtAmp = 0;
   for (auto b : h.amp.received) idleReadsAtAmp += (b == 0x31);
   CHECK(idleReadsAtAmp == 0);
+  // Background reads don't cancel the pending standby.
+  h.consoleSend({0x34});
+  h.run(60);
+  h.consoleSend({0x25});
+  h.run(60);
+  CHECK(h.link.consoleStandbyPending());
   // Console now switches itself off.
   h.consoleSend({0x30, 0x37, 0x36});
   h.run(30);
@@ -282,15 +292,89 @@ static void test_power_off_while_console_on() {
   h.run(30);
   CHECK(!h.link.consoleStandbyPending());
 
-  std::puts("...and a console button press cancels the pending standby");
+  std::puts("...and a console button press cancels the pending standby and unmutes");
   Harness h2;
   h2.consolePinLow = true;
   h2.settle();
   h2.link.powerOff();
-  h2.run(5);
+  h2.run(20);
+  CHECK(h2.amp.mute == 1);
   h2.consoleSend({0x30, 0x08});
-  h2.run(30);
-  CHECK(h2.link.ampEnable());
+  h2.run(60);
+  CHECK(h2.link.power());
+  CHECK(h2.amp.mute == 0);
+}
+
+// Console that reacts to the remote's POWER code like the real one.
+struct IrHarness : Harness {
+  int irSent = 0;
+  bool irReaches = true;
+  IrHarness() {
+    link.~Link();
+    new (&link) Link(Io{[this](uint8_t b) { toAmp.push_back(b); },
+                        [this](uint8_t b) { consoleGot.push_back(b); },
+                        [this] {
+                          irSent++;
+                          if (irReaches) consolePinLow = !consolePinLow;
+                        }});
+  }
+};
+
+static void test_ir_power() {
+  std::puts("IR power: console reacts, no fallback needed");
+  IrHarness h;
+  h.settle();
+  h.link.powerOn();
+  h.run(100);
+  CHECK(h.irSent == 1);
+  CHECK(h.link.consoleActive());
+  CHECK(!h.link.remoteSession());
+  CHECK(h.link.power());
+  h.link.powerOn();                   // already on: no second press
+  h.run(100);
+  CHECK(h.irSent == 1);
+  h.link.powerOff();
+  h.run(100);
+  CHECK(h.irSent == 2);
+  CHECK(!h.link.consoleActive());
+  CHECK(!h.link.power());
+  CHECK(!h.link.powerPending());
+
+  std::puts("IR power on not reaching the console: retry, then speakers on without it");
+  IrHarness m;
+  m.irReaches = false;
+  m.settle();
+  m.link.powerOn();
+  m.run(100);
+  CHECK(m.link.powerPending());
+  m.run(6000);
+  CHECK(m.irSent == 2);
+  CHECK(m.link.remoteSession());
+  CHECK(m.link.power());
+  CHECK(m.amp.pin15Low);
+
+  std::puts("IR power off not reaching a running console: mute + standby fallback");
+  IrHarness o;
+  o.consolePinLow = true;
+  o.irReaches = false;
+  o.settle();
+  o.link.powerOff();
+  o.run(6000);
+  CHECK(o.irSent == 2);
+  CHECK(o.link.consoleStandbyPending());
+  CHECK(!o.link.power());
+  CHECK(o.amp.mute == 1);
+  CHECK(o.link.ampEnable());
+}
+
+static void test_reset_idle_prefix() {
+  std::puts("user commands start with reset idle when the speakers are on");
+  Harness h;
+  h.consolePinLow = true;
+  h.settle();
+  h.link.stepVolume(1);
+  h.run(100);
+  CHECK(hex(h.amp.received).find("30 08 ") != std::string::npos);
 }
 
 static void test_input_select() {
@@ -300,7 +384,7 @@ static void test_input_select() {
   h.settle();
   h.link.selectInput(2);  // RCA, stored effect 2.1 (=1 -> 0x16)
   h.run(300);
-  CHECK(hex(h.amp.received).find("38 05 16 39 ") == 0);
+  CHECK(hex(h.amp.received).find("30 38 05 16 39 ") == 0);
   CHECK(h.link.state().input == 2);
   CHECK(!h.link.state().mute);
 }
@@ -387,6 +471,8 @@ int main() {
   test_remote_power_on_console_off();
   test_console_off_clears_remote();
   test_power_off_while_console_on();
+  test_ir_power();
+  test_reset_idle_prefix();
   test_input_select();
   test_auto_off();
   test_temperature();

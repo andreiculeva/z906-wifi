@@ -108,7 +108,10 @@ void Link::setConsoleActive(bool consolePinLow, uint32_t now) {
 }
 
 bool Link::ampEnable() const {
-  return (consoleActive_ && !forceOff_) || remoteHold_;
+  // The amp stays powered while the console is on, even with an off pending:
+  // cutting pin 15 under a running console makes it show an error instead of
+  // shutting down cleanly.
+  return consoleActive_ || remoteHold_;
 }
 
 // ---------------------------------------------------------------------------
@@ -219,10 +222,12 @@ void Link::handleConsoleFrame(const std::vector<uint8_t>& f, uint32_t now) {
         replyFakeIdleToConsole();
         return;
       }
-      // Any real button press on the console means "I want it on".
-      if (b != CMD_READ_STATUS && b != CMD_RESET_IDLE && b != CMD_SAVE_OFF &&
-          b != CMD_UNKNOWN_37) {
+      // A real button press on the console means "I want it on". Background
+      // traffic (reads, idle reset, the console's own off sequence) does not.
+      if (!readTypeFor(b) && b != CMD_READ_STATUS && b != CMD_RESET_IDLE &&
+          b != CMD_SAVE_OFF && b != CMD_UNKNOWN_37) {
         forceOff_ = false;
+        push(Op::WRITE, CMD_MUTE_OFF);
       }
     }
 
@@ -279,6 +284,27 @@ bool Link::canInject(uint32_t now) const {
 
 void Link::tick(uint32_t now) {
   now_ = now;
+
+  // IR power press: wait for the console to react (pin 15), retry, fall back.
+  if (ir_ != IR_NONE) {
+    const bool done = ir_ == IR_ON ? consoleActive_ : !consoleActive_;
+    if (done) {
+      ir_ = IR_NONE;
+      irLastFailed_ = false;
+    } else if (now - irSentMs_ > IR_WAIT) {
+      if (irTries_ < (irLastFailed_ ? 1 : IR_TRIES)) {
+        irTries_++;
+        irSentMs_ = now;
+        io_.irPower();
+      } else {
+        const IrState s = ir_;
+        ir_ = IR_NONE;
+        irLastFailed_ = true;
+        if (s == IR_ON && !consoleActive_ && !remoteHold_) remotePowerOn();
+        if (s == IR_OFF && consoleActive_) fallbackOff();
+      }
+    }
+  }
 
   // Stuck partial frames.
   if (ampP_.inFrame() && now - ampP_.startMs > FRAME_TIMEOUT) {
@@ -376,8 +402,22 @@ Link::Op Link::writeOp(uint8_t b) {
 // Commands
 // ---------------------------------------------------------------------------
 void Link::powerOn() {
-  forceOff_ = false;
-  if (consoleActive_ || remoteHold_) return;  // already on
+  if (ir_ == IR_OFF) ir_ = IR_NONE;  // changed our mind
+  if (forceOff_) {                   // off was pending: just unmute
+    forceOff_ = false;
+    push(Op::WRITE, CMD_MUTE_OFF);
+    return;
+  }
+  if (consoleActive_ || remoteHold_ || ir_ == IR_ON) return;  // on / on its way
+  if (irAvailable()) {
+    startIr(IR_ON);  // console powers up and switches the amp on itself
+    return;
+  }
+  remotePowerOn();
+}
+
+// Speakers on without the console (console absent, or IR didn't reach it).
+void Link::remotePowerOn() {
   remoteHold_ = true;
   lastIdleCheckMs_ = now_;
   // Give the amp time to notice pin 15 and power its outputs, then replay the
@@ -397,11 +437,28 @@ void Link::powerOn() {
   });
 }
 
+void Link::startIr(IrState s) {
+  ir_ = s;
+  irTries_ = 1;
+  irSentMs_ = now_;
+  io_.irPower();
+}
+
+// Console on but IR didn't switch it off: silence the speakers now and let
+// the console shut itself down at its next idle poll (every ~60 s, needs auto
+// standby on). The amp stays powered so the console sees no error.
+void Link::fallbackOff() {
+  if (forceOff_) return;
+  forceOff_ = true;
+  push(Op::WRITE, CMD_MUTE_ON);
+}
+
 void Link::powerOff() {
+  if (ir_ == IR_ON) ir_ = IR_NONE;  // changed our mind before the console reacted
   if (consoleActive_) {
-    // The console is on and cannot be switched off remotely. Cut the
-    // speakers now (pin 15) and let the console follow at its next idle poll.
-    forceOff_ = true;
+    if (forceOff_ || ir_ == IR_OFF) return;
+    if (irAvailable()) startIr(IR_OFF);  // console runs its own shutdown
+    else fallbackOff();
     return;
   }
   if (!remoteHold_) return;
@@ -433,6 +490,12 @@ uint8_t Link::levelOf(char ch) const {
   return st_.volume;
 }
 
+// Like the console: every user command starts with "reset idle", so the amp's
+// idle timer (and the console's auto standby) doesn't count app-only use as idle.
+void Link::userCommand() {
+  if (power()) push(Op::WRITE, CMD_RESET_IDLE);
+}
+
 void Link::setLevel(char ch, int v) {
   uint8_t up, down;
   switch (ch) {
@@ -444,6 +507,7 @@ void Link::setLevel(char ch, int v) {
   int& exp = expectedFor(ch);
   const int from = exp >= 0 ? exp : levelOf(ch);
   const int to = clampLevel(v);
+  if (from != to) userCommand();
   for (int i = from; i < to; i++) push(Op::WRITE, up);
   for (int i = from; i > to; i--) push(Op::WRITE, down);
   exp = to;
@@ -459,6 +523,7 @@ void Link::setVolume(int v) { setLevel('v', v); }
 void Link::stepVolume(int delta) { stepLevel('v', delta); }
 
 void Link::setMute(bool on) {
+  userCommand();
   push(Op::WRITE, on ? CMD_MUTE_ON : CMD_MUTE_OFF);
   scheduleStatusRefresh();
 }
@@ -466,6 +531,7 @@ void Link::setMute(bool on) {
 void Link::selectInput(int input) {
   const uint8_t cmd = inputToCmd(input);
   if (!cmd) return;
+  userCommand();
   // Same shape as the console: mute, switch, apply the input's effect, unmute.
   push(Op::WRITE, CMD_MUTE_ON);
   push(Op::WRITE, cmd);
@@ -477,6 +543,7 @@ void Link::selectInput(int input) {
 }
 
 void Link::selectEffect(Effect e) {
+  userCommand();
   push(Op::WRITE, effectToCmd(e));
   scheduleStatusRefresh();
 }

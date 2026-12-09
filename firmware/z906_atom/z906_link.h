@@ -84,6 +84,10 @@ struct State {
 struct Io {
   std::function<void(uint8_t)> writeAmp;
   std::function<void(uint8_t)> writeConsole;
+  // Optional: send the Z906 remote's POWER code by infrared (a toggle). When
+  // set, remote on/off with the console present goes through the console's
+  // own power logic, so the console lights up / shuts down in sync.
+  std::function<void()> irPower = nullptr;
 };
 
 class Link {
@@ -122,7 +126,11 @@ class Link {
 
   // ---- Status ----
   const State& state() const { return st_; }
-  bool power() const { return ampEnable(); }
+  bool power() const { return (consoleActive_ && !forceOff_) || remoteHold_; }
+  // An IR power press is waiting for the console to react.
+  bool powerPending() const { return ir_ != IR_NONE; }
+  void setIrEnabled(bool on) { irEnabled_ = on; }
+  bool irEnabled() const { return irEnabled_; }
   bool consoleActive() const { return consoleActive_; }
   bool remoteSession() const { return remoteHold_; }
   bool busy() const { return !ops_.empty(); }
@@ -196,7 +204,18 @@ class Link {
 
   bool consoleActive_ = false;
   bool remoteHold_ = false;  // Atom is holding the amp on (console off)
-  bool forceOff_ = false;    // user switched off while console is on
+  bool forceOff_ = false;    // off requested while console is on, IR failed: amp muted
+  enum IrState { IR_NONE, IR_ON, IR_OFF };
+  IrState ir_ = IR_NONE;
+  uint32_t irSentMs_ = 0;
+  int irTries_ = 0;
+  bool irLastFailed_ = false;
+  bool irEnabled_ = true;
+  bool irAvailable() const { return irEnabled_ && io_.irPower != nullptr; }
+  void startIr(IrState s);
+  void remotePowerOn();
+  void fallbackOff();
+  void userCommand();
   uint32_t autoOffMinutes_ = 30;
   // Level each slider will reach once queued steps are sent (-1 = none queued).
   // Index: 0 volume, 1 sub, 2 center, 3 rear.
@@ -213,6 +232,8 @@ class Link {
   static constexpr uint32_t IDLE_CHECK_INTERVAL = 60000;
   static constexpr uint32_t AMP_WAKE_DELAY = 1500;
   static constexpr uint32_t CONSOLE_LISTEN_GRACE = 3000;
+  static constexpr uint32_t IR_WAIT = 2500;   // console reacts to IR within ~1 s
+  static constexpr int IR_TRIES = 2;
   static constexpr uint32_t FAKE_IDLE_SECONDS = 0x200000;  // ~24 days
 };
 
