@@ -28,7 +28,7 @@
 #include "wifi_policy.h"
 #include "z906_link.h"
 
-#define FW_VERSION "1.3.2"
+#define FW_VERSION "1.3.3"
 
 // ---- Pins (Atom Lite) -------------------------------------------------------
 // All six DE-15 signals use the Atom Lite's 2.54 mm header. The Grove port
@@ -92,26 +92,48 @@ static bool restartPending = false;
 static uint32_t restartAt = 0;
 
 // ---- Infrared (Z906 remote codes to the console's IR window) -------------------
-// NEC frame built as RMT symbols: hardware timing, so the relay task can't
-// disturb it. 1 tick = 1 us; the 38 kHz carrier is added by the RMT.
-static void sendIrNec(uint32_t code) {
-  static bool ready = false;
-  if (!ready) {
-    ready = rmtInit(PIN_IR, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, 1000000) &&
-            rmtSetCarrier(PIN_IR, true, true, 38000, 0.33f);
-    if (!ready) return;
+// IR output on the RMT: hardware timing, so the relay task can't disturb it.
+// 1 tick = 1 us; the RMT adds the 38 kHz carrier during "1" levels.
+// Note: in Arduino-ESP32 3.x rmtSetCarrier's carrier_level=true means
+// *active low* (it maps to polarity_active_low), so it must be false here.
+static int irReady = -1;  // -1 not tried, 0 failed, 1 ok
+
+static bool irInit() {
+  if (irReady < 0) {
+    irReady = rmtInit(PIN_IR, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, 1000000) &&
+              rmtSetCarrier(PIN_IR, true, false, 38000, 0.5f);
   }
+  return irReady == 1;
+}
+
+static void sendIrNec(uint32_t code) {
+  if (!irInit()) return;
   rmt_data_t f[34];
   f[0] = {9000, 1, 4500, 0};  // leader
   for (int i = 0; i < 32; i++) {
-    const bool one = (code >> (31 - i)) & 1;  // MSB first
+    const bool one = (code >> (31 - i)) & 1;  // MSB first, like IRremoteESP8266 sendNEC
     f[1 + i] = {560, 1, uint16_t(one ? 1690 : 560), 0};
   }
   f[33] = {560, 1, 560, 0};  // stop bit
   rmtWrite(PIN_IR, f, RMT_SYMBOLS_OF(f), 200);
 }
 
+// For finding the LED with a phone camera: ~3 s of blinking that no IR
+// receiver decodes as a command.
+static void irBlink() {
+  if (!irInit()) return;
+  rmt_data_t f[60];
+  for (auto& x : f) x = {25000, 1, 25000, 0};
+  rmtWrite(PIN_IR, f, RMT_SYMBOLS_OF(f), 4000);
+}
+
+static volatile bool irBlinkRequest = false;
+
 static void handleIr() {
+  if (irBlinkRequest) {
+    irBlinkRequest = false;
+    irBlink();
+  }
   if (!irRequest) return;
   irRequest = false;
   sendIrNec(IR_POWER_CODE);
@@ -710,12 +732,14 @@ static void handleUsbCommand(String line) {
   }
   if (cmd == "ir") {
     // ir on|off: use IR for remote power (saved). ir test: one POWER press, nothing else.
-    if (argLower == "test") {
-      irRequest = true;
-      Serial.println("{\"ok\":true,\"ir\":\"sent\"}");
+    if (argLower == "test" || argLower == "blink") {
+      // Runs in loop(), so send right here and report the result.
+      if (argLower == "test") sendIrNec(IR_POWER_CODE); else irBlink();
+      Serial.printf("{\"ok\":%s,\"ir\":\"%s\"}\n", irReady == 1 ? "true" : "false",
+                    irReady == 1 ? (argLower == "test" ? "power code sent" : "blinked") : "IR init failed");
       return;
     }
-    if (argLower != "on" && argLower != "off") return replyError("ir on|off|test");
+    if (argLower != "on" && argLower != "off") return replyError("ir on|off|test|blink");
     cfgIr = argLower == "on";
     saveConfig();
     {

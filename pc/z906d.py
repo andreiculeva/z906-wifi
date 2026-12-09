@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import serial
 import serial.tools.list_ports
 
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 log = logging.getLogger("z906d")
 
 # Last log lines and auto-on status, served at /api/diag for remote troubleshooting.
@@ -336,6 +336,17 @@ class Api(BaseHTTPRequestHandler):
             return self._cmd(f"input {v}", **({"input": int(v)} if v.isdigit() else {}))
         if path == "/api/effect":
             return self._cmd(f"effect {p.get('value', '')}")
+        if path == "/api/ir":
+            # Diagnostics, also from a phone browser: /api/ir?do=blink (camera test),
+            # do=test (one POWER press), do=on / do=off (use IR for remote power).
+            act = p.get("do", "")
+            if act not in ("blink", "test", "on", "off"):
+                return self._send(400, {"error": "do=blink|test|on|off"})
+            try:
+                r = self.atom.command(f"ir {act}", timeout=8)
+            except Exception as e:
+                return self._send(503, {"error": f"bridge not connected: {e}"})
+            return self._send(200, r)
         if path == "/api/temp":
             return self._cmd("temp")
         if path == "/api/raw":

@@ -56,6 +56,25 @@ def ask(port, cmd, wait=3.0):
 
 
 def main():
+    # Refuse to run twice at once: two copies fighting over COM3 make both fail.
+    lock = os.path.join(HERE, "flash.lock")
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        os.close(fd)
+    except FileExistsError:
+        if time.time() - os.path.getmtime(lock) < 300:
+            say("Another flash is already running: close the other window and wait.")
+            return 1
+    try:
+        return flash()
+    finally:
+        try:
+            os.remove(lock)
+        except OSError:
+            pass
+
+
+def flash():
     bins = sorted(glob.glob(os.path.join(HERE, "z906_atom_v*_ota.bin")) or
                   glob.glob(os.path.join(HERE, "..", "..", "..", "firmware", "bin", "z906_atom_v*_ota.bin")))
     if not bins:
@@ -69,7 +88,7 @@ def main():
     info = ask(port, "info")
     say(f"Atom on {port}, firmware {info.get('version') if info else 'unknown'}")
     say(f"Flashing {os.path.basename(fw)} ...")
-    for baud in ("460800", "115200"):
+    for baud in ("115200", "115200"):
         r = subprocess.run([sys.executable, "-m", "esptool", "--chip", "esp32", "--port", port,
                             "--baud", baud, "write-flash", "0x10000", fw],
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

@@ -23,7 +23,7 @@ pc/                   mini PC auto-on script + systemd unit
 
 ### USB mode setup
 
-1. Flash firmware 1.3.2 or newer (see below) and plug the Atom into the mini PC. Keep it on USB permanently; the PC powers it.
+1. Flash firmware 1.3.3 or newer (see below) and plug the Atom into the mini PC. Keep it on USB permanently; the PC powers it.
 2. On the mini PC: `pip install pyserial zeroconf`, then run `python3 pc/z906d.py --auto-on-input 3` (3 = Optical 1; leave the option out to disable auto-on). On first start it switches the Atom to USB mode (Wi-Fi off; the Atom restarts once).
    - **Linux:** `pc/z906d.service` runs it at boot (instructions inside).
    - **Windows:** double-click `pc\windows\install.cmd` in a clone of this repository (or in the extracted installer zip). It installs Python if needed, flashes the Atom, asks for the auto-on input, adds a firewall rule and starts the controller at every logon. Log: `C:\ProgramData\Z906\z906d.log`. To update an existing install, run `pc\windows\update.cmd` (keeps the port and auto-on settings). `/api/diag` shows the last log lines and the auto-on status.
@@ -64,7 +64,7 @@ Notes:
 
 ## 1. Flash the Atom
 
-**Easiest, in the browser:** open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect the Atom by USB, click Connect, and flash `firmware/bin/z906_atom_v1.3.2_full.bin` at address `0x0`.
+**Easiest, in the browser:** open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect the Atom by USB, click Connect, and flash `firmware/bin/z906_atom_v1.3.3_full.bin` at address `0x0`.
 
 **Or with Arduino IDE:** install the "esp32 by Espressif" boards (3.x), select the **M5Atom** board and **Tools → Partition Scheme → Minimal SPIFFS (1.9MB APP with OTA)**, open `firmware/z906_atom/z906_atom.ino`, and upload.
 
