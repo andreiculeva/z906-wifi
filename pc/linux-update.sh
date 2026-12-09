@@ -6,9 +6,12 @@
 #   In a copied folder with z906d.py + z906_atom_v*_ota.bin:  bash update.sh
 set -u
 cd "$(dirname "$0")"
-if [ -d ../.git ]; then
+if [ -d ../.git ] && [ "${1:-}" != "--pulled" ]; then
   echo "== Getting the latest version from GitHub"
   git -C .. pull --ff-only || echo "(git pull failed: using what is here)"
+  exec bash "$0" --pulled  # run the freshly pulled version of this script
+fi
+if [ -d ../.git ]; then
   SRC=z906d.py
   FW=$(ls ../firmware/bin/z906_atom_v*_ota.bin | sort -V | tail -1)
 else
@@ -48,14 +51,15 @@ elif [ -n "$PORT" ] && [ "$NEWEST" != "$FWVER" ]; then
   echo "== Atom has newer firmware ($ATOMVER) than $FWVER: not flashing"
 elif [ -n "$PORT" ]; then
   echo "== Flashing $FW to the Atom (about 70 s)"
-  if python3 -m esptool version >/dev/null 2>&1; then ET="python3 -m esptool"
-  elif command -v esptool >/dev/null; then ET=esptool
-  elif command -v esptool.py >/dev/null; then ET=esptool.py
-  else
-    sudo apt-get install -y esptool >/dev/null 2>&1 || python3 -m pip install --user --break-system-packages esptool
-    if python3 -m esptool version >/dev/null 2>&1; then ET="python3 -m esptool"
-    elif command -v esptool >/dev/null; then ET=esptool; else ET=esptool.py; fi
+  # Official esptool in its own environment: Ubuntu's esptool package lacks
+  # the stub flasher files and fails with "stub_flasher_32.json" not found.
+  VENV="$HOME/.z906-esptool"
+  if [ ! -x "$VENV/bin/esptool" ]; then
+    echo "   (installing esptool, once)"
+    python3 -m venv "$VENV" 2>/dev/null || { sudo apt-get install -y python3-venv >/dev/null && python3 -m venv --clear "$VENV"; }
+    "$VENV/bin/pip" install --quiet esptool
   fi
+  ET="$VENV/bin/esptool"
   sudo chmod a+rw "$PORT"
   $ET --chip esp32 --port "$PORT" --baud 115200 write_flash 0x10000 "$FW" \
     && echo "FLASH OK" || echo "FLASH FAILED (the controller still gets updated)"
