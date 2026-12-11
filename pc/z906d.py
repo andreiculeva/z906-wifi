@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Z906 controller service for the mini PC.
 
-The Atom Lite is connected to the mini PC by USB and runs in "USB mode" (Wi-Fi
+The ESP32 is connected to the mini PC by USB and runs in "USB mode" (Wi-Fi
 off). It keeps doing the time-critical part (relaying the console <-> amplifier
 serial link and driving pin 15), so the console keeps working even while this
 service or the PC restarts. This service:
 
-  * talks to the Atom over USB (and switches it to USB mode on first start),
-  * serves the same HTTP API and web page the Atom used to serve, so the
+  * talks to the ESP32 over USB (and switches it to USB mode on first start),
+  * serves the same HTTP API and web page the ESP32 used to serve, so the
     Android app works unchanged (point it at this PC),
   * announces itself on the network (mDNS, if the zeroconf package is
     installed; the app also finds it by scanning),
@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import serial
 import serial.tools.list_ports
 
-VERSION = "1.5.1"
+VERSION = "1.5.2"
 log = logging.getLogger("z906d")
 
 # Last log lines and auto-on status, served at /api/diag for remote troubleshooting.
@@ -49,7 +49,7 @@ INPUT_NAMES = {1: "5.1 3.5mm", 2: "RCA", 3: "Optical 1", 4: "Optical 2", 5: "Coa
 
 
 # ---------------------------------------------------------------------------
-# Atom over USB
+# ESP32 over USB
 # ---------------------------------------------------------------------------
 def version_tuple(v):
     """'1.4.0' -> (1, 4, 0); anything unparsable -> (0,)."""
@@ -59,8 +59,8 @@ def version_tuple(v):
         return (0,)
 
 
-class AtomLink:
-    """Line protocol to the Atom: one command per line, one JSON line back."""
+class Esp32Link:
+    """Line protocol to the ESP32: one command per line, one JSON line back."""
 
     FTDI_VID = 0x0403
 
@@ -91,18 +91,18 @@ class AtomLink:
     def open(self):
         name = self.find_port()
         if not name:
-            raise OSError("Atom not found (no FTDI USB serial port). Use --serial to name the port.")
+            raise OSError("ESP32 not found (no FTDI USB serial port). Use --serial to name the port.")
         s = serial.Serial()
         s.port = name
         s.baudrate = self.baud
         s.timeout = 0.2
-        # The Atom's auto-reset circuit is driven by DTR/RTS: keep both released
+        # The ESP32's auto-reset circuit is driven by DTR/RTS: keep both released
         # so opening the port doesn't reboot it.
         s.dtr = False
         s.rts = False
         s.open()
         self.ser = s
-        log.info("connected to Atom on %s", name)
+        log.info("connected to ESP32 on %s", name)
         threading.Thread(target=self._reader, args=(s,), daemon=True).start()
 
     def close(self):
@@ -135,14 +135,14 @@ class AtomLink:
                         self.lines.append(line)
                         self.cond.notify_all()
                 elif line:
-                    log.info("atom: %s", line)
+                    log.info("esp32: %s", line)
 
     # -- commands ----------------------------------------------------------
     def command(self, cmd, timeout=2.0):
         """Send one command, return its JSON reply (dict). Raises on failure."""
         with self.lock:
             if self.ser is None:
-                raise OSError("Atom not connected")
+                raise OSError("ESP32 not connected")
             with self.cond:
                 self.lines.clear()
             self.ser.write((cmd + "\n").encode())
@@ -179,14 +179,14 @@ class AtomLink:
                         # Wi-Fi by itself if this PC goes away. Applied live, no restart.
                         want = "wifi" if self.keep_wifi else "auto"
                         if mode != want:
-                            log.info("setting the Atom's link mode to %s", want)
+                            log.info("setting the ESP32's link mode to %s", want)
                             self.command(f"mode {want}")
                     elif mode != "usb" and not self.keep_wifi:
-                        log.info("switching the Atom to USB mode (Wi-Fi off); it restarts once")
+                        log.info("switching the ESP32 to USB mode (Wi-Fi off); it restarts once")
                         self.command("mode usb")
                         time.sleep(4)
                         self.command("info")
-                    log.info("Atom %s firmware %s, mode %s", self.info.get("id"),
+                    log.info("ESP32 %s firmware %s, mode %s", self.info.get("id"),
                              self.info.get("version"), self.info.get("mode"))
                 except Exception as e:
                     log.warning("%s (retrying in 5 s)", e)
@@ -229,7 +229,7 @@ class AtomLink:
 
 
 # ---------------------------------------------------------------------------
-# HTTP API (same paths and JSON as the Atom's own Wi-Fi firmware)
+# HTTP API (same paths and JSON as the ESP32's own Wi-Fi firmware)
 # ---------------------------------------------------------------------------
 def local_ip():
     try:
@@ -241,7 +241,7 @@ def local_ip():
 
 
 class Api(BaseHTTPRequestHandler):
-    atom: AtomLink = None
+    esp32: Esp32Link = None
     server_version = "z906d/" + VERSION
 
     def log_message(self, fmt, *args):
@@ -271,20 +271,20 @@ class Api(BaseHTTPRequestHandler):
 
     def _cmd(self, cmd, **expect):
         try:
-            r = self.atom.command(cmd)
+            r = self.esp32.command(cmd)
         except Exception as e:
             return self._send(503, {"error": f"bridge not connected: {e}"})
         if "error" in r:
             return self._send(400, r)
         if "power" in r:
             if expect:
-                self.atom.expect(**expect)
-            r = self.atom.overlay(r)
+                self.esp32.expect(**expect)
+            r = self.esp32.overlay(r)
         return self._send(200, r)
 
     def _level(self, field, p):
         """Absolute or relative level change; the reply already shows the new value."""
-        cur = self.atom.overlay(self.atom.state or {}).get(field, 0)
+        cur = self.esp32.overlay(self.esp32.state or {}).get(field, 0)
         if "value" in p:
             target = int(p["value"])
         elif "delta" in p:
@@ -310,7 +310,7 @@ class Api(BaseHTTPRequestHandler):
     # -- routes ------------------------------------------------------------
     def _route(self):
         path, p = self._params()
-        a = self.atom
+        a = self.esp32
         if path in ("/", "/control"):
             return self._send(200, WEB_UI, "text/html; charset=utf-8")
         if path == "/api/info":
@@ -359,7 +359,7 @@ class Api(BaseHTTPRequestHandler):
             if act not in ("blink", "test", "on", "off"):
                 return self._send(400, {"error": "do=blink|test|on|off"})
             try:
-                r = self.atom.command(f"ir {act}", timeout=8)
+                r = self.esp32.command(f"ir {act}", timeout=8)
             except Exception as e:
                 return self._send(503, {"error": f"bridge not connected: {e}"})
             return self._send(200, r)
@@ -389,17 +389,17 @@ class Api(BaseHTTPRequestHandler):
 # ---------------------------------------------------------------------------
 # mDNS announcement (optional)
 # ---------------------------------------------------------------------------
-def announce(atom, http_port):
+def announce(esp32, http_port):
     try:
         from zeroconf import ServiceInfo, Zeroconf
     except ImportError:
         log.info("zeroconf not installed: no mDNS announcement (the app still finds this PC by scanning)")
         return None
-    for _ in range(30):  # wait for the Atom's id
-        if atom.info:
+    for _ in range(30):  # wait for the ESP32's id
+        if esp32.info:
             break
         time.sleep(1)
-    dev_id = (atom.info or {}).get("id", "000000")
+    dev_id = (esp32.info or {}).get("id", "000000")
     ip = local_ip()
     zc = Zeroconf()
     props = {"id": dev_id, "version": VERSION}
@@ -482,7 +482,7 @@ class WindowsAudio:
         return peak > self.threshold
 
 
-def auto_on(atom, input_no, card, threshold):
+def auto_on(esp32, input_no, card, threshold):
     AUTO_ON.update(enabled=True, status="starting", input=input_no)
     playing = None
     log.info("auto-on: watching audio output%s", f", input {INPUT_NAMES[input_no]}" if input_no else "")
@@ -505,15 +505,15 @@ def auto_on(atom, input_no, card, threshold):
         # plays won't be undone.
         if now and not was:
             try:
-                st = atom.command("state")
+                st = esp32.command("state")
                 AUTO_ON["lastStart"] = time.strftime("%Y-%m-%d %H:%M:%S")
                 if not st.get("power"):
                     log.info("auto-on: playback started -> switching on")
-                    atom.command("on")
+                    esp32.command("on")
                     time.sleep(3)  # power-on sequence takes ~2 s
-                if input_no and atom.command("state").get("input") != input_no:
+                if input_no and esp32.command("state").get("input") != input_no:
                     log.info("auto-on: selecting input %s", INPUT_NAMES[input_no])
-                    atom.command(f"input {input_no}")
+                    esp32.command(f"input {input_no}")
             except Exception as e:
                 log.warning("auto-on failed: %s", e)
                 now = False  # try again next second
@@ -524,13 +524,13 @@ def auto_on(atom, input_no, card, threshold):
 # ---------------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--serial", help="serial port of the Atom (default: auto-detect, e.g. /dev/ttyUSB0 or COM5)")
+    ap.add_argument("--serial", help="serial port of the ESP32 (default: auto-detect, e.g. /dev/ttyUSB0 or COM5)")
     ap.add_argument("--http-port", type=int, default=80, help="HTTP port (default 80, which the app expects)")
     ap.add_argument("--auto-on-input", type=int, choices=range(0, 7), default=None,
                     help="switch on when this PC plays audio; also select this input (0 = don't change input)")
     ap.add_argument("--card", type=int, help="Linux: only watch this ALSA card (see aplay -l)")
     ap.add_argument("--threshold", type=float, default=0.001, help="Windows: peak level counted as sound")
-    ap.add_argument("--keep-wifi", action="store_true", help="keep the Atom's Wi-Fi on while it is connected here")
+    ap.add_argument("--keep-wifi", action="store_true", help="keep the ESP32's Wi-Fi on while it is connected here")
     ap.add_argument("--no-mdns", action="store_true", help="don't announce on the network")
     ap.add_argument("--log-file", help="write the log to this file (rotated at 1 MB) instead of the console")
     ap.add_argument("-v", "--verbose", action="store_true")
@@ -545,10 +545,10 @@ def main():
     tail.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%H:%M:%S"))
     logging.getLogger().addHandler(tail)
 
-    atom = AtomLink(args.serial, keep_wifi=args.keep_wifi)
-    threading.Thread(target=atom.run, daemon=True).start()
+    esp32 = Esp32Link(args.serial, keep_wifi=args.keep_wifi)
+    threading.Thread(target=esp32.run, daemon=True).start()
 
-    Api.atom = atom
+    Api.esp32 = esp32
     try:
         httpd = ThreadingHTTPServer(("0.0.0.0", args.http_port), Api)
     except PermissionError:
@@ -557,19 +557,19 @@ def main():
     log.info("z906d %s: http://%s:%d/", VERSION, local_ip(), args.http_port)
 
     if not args.no_mdns:
-        threading.Thread(target=announce, args=(atom, args.http_port), daemon=True).start()
+        threading.Thread(target=announce, args=(esp32, args.http_port), daemon=True).start()
     if args.auto_on_input is not None:
-        threading.Thread(target=auto_on, args=(atom, args.auto_on_input or None, args.card, args.threshold),
+        threading.Thread(target=auto_on, args=(esp32, args.auto_on_input or None, args.card, args.threshold),
                          daemon=True).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
-        atom.stop = True
+        esp32.stop = True
 
 
-# Web page: same as the Atom's built-in control page (firmware/z906_atom/web_ui.h).
+# Web page: same as the ESP32's built-in control page (firmware/z906_esp32/web_ui.h).
 WEB_UI = r"""<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Z906</title>
@@ -598,8 +598,8 @@ select{width:100%;padding:10px;margin-top:8px;border-radius:10px;background:#2a3
 <div class="card"><label>Subwoofer <b id="sv"></b></label><input id="sub" type="range" min="0" max="43" style="width:100%">
 <label>Center <b id="cv"></b></label><input id="center" type="range" min="0" max="43" style="width:100%">
 <label>Rear <b id="rv"></b></label><input id="rear" type="range" min="0" max="43" style="width:100%"></div>
-<div class="card"><label>Settings</label><label class="sw"><input type="checkbox" id="sled"> Atom light on while in standby</label><label>Auto-off after silence</label><select id="aoff"></select><div class="mut">Only for speakers switched on remotely (Wi-Fi, app, PC).</div></div>
-<div class="card"><label>Bluetooth receiver <b id="rs"></b></label><div class="mut">The relay (Atom G26) switches the receiver on while the speakers are on and this input is selected.</div><select id="relay"></select></div>
+<div class="card"><label>Settings</label><label class="sw"><input type="checkbox" id="sled"> ESP32 light on while in standby</label><label>Auto-off after silence</label><select id="aoff"></select><div class="mut">Only for speakers switched on remotely (Wi-Fi, app, PC).</div></div>
+<div class="card"><label>Bluetooth receiver <b id="rs"></b></label><div class="mut">The relay (ESP32 G26) switches the receiver on while the speakers are on and this input is selected.</div><select id="relay"></select></div>
 </main><script>
 const IN=["5.1 3.5mm","RCA","Optical 1","Optical 2","Coax","AUX"],FX=[["3d","3D"],["21","2.1"],["41","4.1"],["none","Off"]];
 let st=null,drag=0;

@@ -1,5 +1,5 @@
 """Main DE-15 wiring diagram: male breakout (to subwoofer) <-> female breakout
-(console cable) with pins 12, 13, 15 routed through the Atom Lite."""
+(console cable) with pins 12, 13, 15 routed through the ESP32."""
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
@@ -8,7 +8,7 @@ from matplotlib.patches import FancyBboxPatch, Rectangle, Circle
 RED, BLK, GREY, BLUE, ORG, PURP, GREEN, TEAL = ('#c62828', '#212121', '#9e9e9e', '#5c7fa3',
                                                 '#ef6c00', '#7b1fa2', '#2e7d32', '#00838f')
 
-# pin: (function text, colour, kind) ; kind: 'thru', 'atom', 'nc'
+# pin: (function text, colour, kind) ; kind: 'thru', 'esp32', 'nc'
 PINS = {
     1: ('Headphones R (audio)', BLUE, 'thru'),
     2: ('Headphones L (audio)', BLUE, 'thru'),
@@ -20,11 +20,11 @@ PINS = {
     8: ('Amp presence (amp → console)', PURP, 'thru'),
     9: ('Console 3.3 V out (often absent in VGA cables)', GREY, 'thru'),
     10: ('Unused on the amp side — optional, may be left out', GREY, 'thru'),
-    11: ('3.3 V supply (amp → console)  —  NOT to the Atom', RED, 'thru'),
-    12: ('', ORG, 'atom'),
-    13: ('', '#f9a825', 'atom'),
+    11: ('3.3 V supply (amp → console)  —  NOT to the ESP32', RED, 'thru'),
+    12: ('', ORG, 'esp32'),
+    13: ('', '#f9a825', 'esp32'),
     14: ('unused — leave unconnected', GREY, 'nc'),
-    15: ('', TEAL, 'atom'),
+    15: ('', TEAL, 'esp32'),
 }
 
 def y_of(pin):
@@ -77,7 +77,7 @@ for i, w in enumerate([0.34, 0.22, 0.10]):
     ax.plot([gx - w, gx + w], [y6 - 0.25 - i * 0.09] * 2, color=BLK, lw=1.6)
 ax.add_patch(Circle((gx, y6), 0.09, fc=BLK, zorder=6))
 
-# ---------------------------------------------------------------- Atom box
+# ---------------------------------------------------------------- ESP32 box
 AX0, AX1, AY0, AY1 = 3.9, 19.5, -1.9, 0.9
 ax.add_patch(FancyBboxPatch((AX0, AY0), AX1 - AX0, AY1 - AY0, boxstyle='round,pad=0.02,rounding_size=0.3',
                             fc='#fff8e1', ec='#f57f17', lw=2))
@@ -85,14 +85,14 @@ ax.text((AX0 + AX1) / 2, -0.45, 'M5Stack Atom Lite', ha='center', fontsize=13, w
 ax.text((AX0 + AX1) / 2, -1.15, 'All six signals on the 2.54 mm header · firmware 1.1.2 or newer',
         ha='center', fontsize=9, color='#5d4037')
 
-# routes: (pin, side, x_vertical, atom label, direction 'down' = into Atom)
+# routes: (pin, side, x_vertical, esp32 label, direction 'down' = into ESP32)
 routes = [
-    (15, 'm', 4.4, 'G25', 'up', 'pin 15: Atom drives\n"console present" to amp'),
-    (13, 'm', 5.1, 'G23', 'up', 'pin 13: Atom TX → amp RX'),
-    (12, 'm', 5.8, 'G33', 'down', 'pin 12: amp TX → Atom RX'),
-    (12, 'f', 17.6, 'G19', 'up', 'pin 12: Atom TX → console RX'),
-    (13, 'f', 18.3, 'G22', 'down', 'pin 13: console TX → Atom RX'),
-    (15, 'f', 19.0, 'G21', 'down', 'pin 15: console "on" → Atom'),
+    (15, 'm', 4.4, 'G25', 'up', 'pin 15: ESP32 drives\n"console present" to amp'),
+    (13, 'm', 5.1, 'G23', 'up', 'pin 13: ESP32 TX → amp RX'),
+    (12, 'm', 5.8, 'G33', 'down', 'pin 12: amp TX → ESP32 RX'),
+    (12, 'f', 17.6, 'G19', 'up', 'pin 12: ESP32 TX → console RX'),
+    (13, 'f', 18.3, 'G22', 'down', 'pin 13: console TX → ESP32 RX'),
+    (15, 'f', 19.0, 'G21', 'down', 'pin 15: console "on" → ESP32'),
 ]
 for pin, side, xv, lbl, d, desc in routes:
     y = y_of(pin)
@@ -110,24 +110,24 @@ for pin, side, xv, lbl, d, desc in routes:
         ax.annotate('', xy=(xv, ym + 0.3), xytext=(xv, ym - 0.3),
                     arrowprops=dict(arrowstyle='-|>', color=col, lw=2, mutation_scale=16))
 # route descriptions
-ax.text(6.3, y_of(12) - 0.05, 'pin 12  amp TX  →  Atom G33 (RX)', fontsize=8.8, va='center', color='#bf360c')
-ax.text(6.3, y_of(13) - 0.0, 'pin 13  amp RX  ←  Atom G23 (TX)', fontsize=8.8, va='center', color='#bf360c')
-ax.text(6.3, y_of(15) + 0.0, 'pin 15  "console present"  ←  Atom G25', fontsize=8.8,
+ax.text(6.3, y_of(12) - 0.05, 'pin 12  amp TX  →  ESP32 G33 (RX)', fontsize=8.8, va='center', color='#bf360c')
+ax.text(6.3, y_of(13) - 0.0, 'pin 13  amp RX  ←  ESP32 G23 (TX)', fontsize=8.8, va='center', color='#bf360c')
+ax.text(6.3, y_of(15) + 0.0, 'pin 15  "console present"  ←  ESP32 G25', fontsize=8.8,
         va='center', color='#006064')
-ax.text(17.1, y_of(12) - 0.05, 'Atom G19 (TX)  →  console RX  pin 12', fontsize=8.8, va='center', ha='right',
+ax.text(17.1, y_of(12) - 0.05, 'ESP32 G19 (TX)  →  console RX  pin 12', fontsize=8.8, va='center', ha='right',
         color='#bf360c')
-ax.text(17.1, y_of(13), 'Atom G22 (RX)  ←  console TX  pin 13', fontsize=8.8, va='center', ha='right',
+ax.text(17.1, y_of(13), 'ESP32 G22 (RX)  ←  console TX  pin 13', fontsize=8.8, va='center', ha='right',
         color='#bf360c')
-ax.text(17.1, y_of(15), 'Atom G21  ←  console "on"  pin 15', fontsize=8.8, va='center', ha='right',
+ax.text(17.1, y_of(15), 'ESP32 G21  ←  console "on"  pin 15', fontsize=8.8, va='center', ha='right',
         color='#006064')
 
-# Atom GND + power
+# ESP32 GND + power
 ax.add_patch(Circle((11.7, AY1), 0.12, fc='white', ec='#f57f17', lw=1.5, zorder=6))
 ax.text(11.7, AY1 - 0.3, 'GND', ha='center', va='top', fontsize=10, weight='bold', color='#bf360c')
 ax.plot([11.7, 11.7], [AY1, AY1 + 0.35], color=BLK, lw=2)
 for i, w in enumerate([0.34, 0.22, 0.10]):
     ax.plot([11.7 - w, 11.7 + w], [AY1 + 0.35 - i * 0.09 + 0.18] * 2, color=BLK, lw=1.6)
-ax.text(12.1, AY1 + 0.45, 'Atom GND = pin 6 (wire it to the\nmale breakout\'s pin-6 terminal)',
+ax.text(12.1, AY1 + 0.45, 'ESP32 GND = pin 6 (wire it to the\nmale breakout\'s pin-6 terminal)',
         fontsize=8.3, va='center', color='#263238')
 ax.text(11.7, AY0 - 0.35, 'USB-C power  ←  5 V / 2 A charger (shared with the Bluetooth switch board)',
         fontsize=9, va='center', ha='center', color=RED)

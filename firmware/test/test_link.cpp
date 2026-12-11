@@ -1,5 +1,5 @@
 // Host-side tests for z906::Link with a simulated amplifier and console.
-// Build: g++ -std=c++17 -Wall -Wextra -I../z906_atom test_link.cpp ../z906_atom/z906_link.cpp -o test_link
+// Build: g++ -std=c++17 -Wall -Wextra -I../z906_esp32 test_link.cpp ../z906_esp32/z906_link.cpp -o test_link
 #include <cassert>
 #include <cstdio>
 #include <deque>
@@ -171,8 +171,8 @@ static void test_console_status_request_passthrough() {
   CHECK(!h.consoleGot.empty() && h.consoleGot[0] == 0xAA && h.consoleGot[1] == 0x0A);
 }
 
-static void test_console_bytes_wait_during_atom_read() {
-  std::puts("console bytes are held while the amp answers the Atom");
+static void test_console_bytes_wait_during_esp32_read() {
+  std::puts("console bytes are held while the amp answers the ESP32");
   Harness h;
   h.consolePinLow = true;
   h.settle();
@@ -270,7 +270,7 @@ static void test_power_off_while_console_on() {
   h.consoleGot.clear();  // the mute echo went to the console
   h.consoleSend({0x31});
   h.run(50);
-  // The console's idle read is answered by the Atom with a huge idle time.
+  // The console's idle read is answered by the ESP32 with a huge idle time.
   CHECK(h.consoleGot.size() == 8);
   if (h.consoleGot.size() == 8) {
     CHECK(h.consoleGot[0] == 0x31 && h.consoleGot[1] == 0xAA && h.consoleGot[2] == 0x0F);
@@ -486,7 +486,7 @@ int main() {
   test_initial_status_parse();
   test_console_passthrough();
   test_console_status_request_passthrough();
-  test_console_bytes_wait_during_atom_read();
+  test_console_bytes_wait_during_esp32_read();
   test_volume_set();
   test_remote_power_on_console_off();
   test_console_off_clears_remote();

@@ -1,4 +1,4 @@
-"""Schematic: Atom presses the Z906 console power button through a PC817."""
+"""Schematic: ESP32 presses the Z906 console power button through a PC817."""
 import schemdraw
 import schemdraw.elements as elm
 
@@ -20,9 +20,9 @@ def draw(path):
     with schemdraw.Drawing(file=path, show=False, dpi=300) as d:
         YS, YG = 6.0, 1.0   # signal / ground rows
 
-        # ---- Atom Lite
+        # ---- ESP32
         d += elm.Rect(corner1=(-4.2, -0.2), corner2=(-1.0, 8.4), lw=1.6).at((0, 0))
-        T(d, (-2.6, 7.3), 'M5Stack\nAtom Lite', ha='center', size=12)
+        T(d, (-2.6, 7.3), 'ESP32\n(Atom Lite)', ha='center', size=12)
         T(d, (-2.6, 3.6), 'Grove port\n(G32 pin)', ha='center', size=9, color=GREY)
         T(d, (-1.2, YS), 'G32', ha='right', size=11)
         T(d, (-1.2, YG), 'GND', ha='right', size=11)
@@ -31,7 +31,7 @@ def draw(path):
 
         # ---- adapter box
         d += elm.Rect(corner1=(-0.4, -0.6), corner2=(6.6, 8.8), lw=1.0, ls='--').at((0, 0)).color(GREY)
-        T(d, (3.1, 8.3), 'DE-15 adapter (next to the Atom)', ha='center', size=10, color=GREY)
+        T(d, (3.1, 8.3), 'DE-15 adapter (next to the ESP32)', ha='center', size=10, color=GREY)
         d += elm.Line().at((-1.0, YS)).to((0.6, YS)).color(GREEN)
         d += elm.Resistor().at((0.6, YS)).to((3.6, YS)).color(GREEN)
         T(d, (2.1, YS + 0.65), 'R1  330 Ω', ha='center', size=10.5)

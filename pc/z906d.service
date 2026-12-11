@@ -1,11 +1,11 @@
 # Linux: run the Z906 controller at boot.
 #   sudo cp pc/z906d.py /usr/local/bin/z906d.py
 #   sudo cp pc/z906d.service /etc/systemd/system/
-#   (edit ExecStart: --auto-on-input, --serial if auto-detect doesn't find the Atom)
+#   (edit ExecStart: --auto-on-input, --serial if auto-detect doesn't find the ESP32)
 #   sudo systemctl daemon-reload && sudo systemctl enable --now z906d
 #   journalctl -u z906d -f        # logs
 [Unit]
-Description=Logitech Z906 controller (Atom Lite over USB)
+Description=Logitech Z906 controller (ESP32 over USB)
 After=network-online.target
 Wants=network-online.target
 

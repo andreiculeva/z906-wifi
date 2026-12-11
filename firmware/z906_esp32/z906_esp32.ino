@@ -1,6 +1,6 @@
 // Logitech Z906 Wi-Fi bridge for the M5Stack Atom Lite (ESP32-PICO-D4).
 //
-// The Atom sits between the original control console and the subwoofer:
+// The ESP32 sits between the original control console and the subwoofer:
 //   * relays the console <-> amplifier serial link (console keeps working)
 //   * controls DE-15 pin 15 so it can switch the speakers on/off by itself
 //   * exposes an HTTP API (used by the Android app and the mini PC script)
@@ -28,10 +28,10 @@
 #include "wifi_policy.h"
 #include "z906_link.h"
 
-#define FW_VERSION "1.5.1"
+#define FW_VERSION "1.5.2"
 
-// ---- Pins (Atom Lite) -------------------------------------------------------
-// All six DE-15 signals use the Atom Lite's 2.54 mm header. The Grove port
+// ---- Pins (ESP32) -------------------------------------------------------
+// All six DE-15 signals use the ESP32's 2.54 mm header. The Grove port
 // (G26, G32, 5V, GND) is left for the Bluetooth receiver power switch.
 static const int PIN_AMP_RX = 33;     // <- amp DE-15 pin 12 (amp TX)
 static const int PIN_AMP_TX = 23;     // -> amp DE-15 pin 13 (amp RX)

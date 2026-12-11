@@ -1,6 +1,6 @@
-"""Flash the Atom Lite over USB with the firmware next to this script.
+"""Flash the ESP32 over USB with the firmware next to this script.
 
-Finds the Atom (FTDI USB serial), shows its current version, writes the app
+Finds the ESP32 (FTDI USB serial), shows its current version, writes the app
 at 0x10000 (saved settings are kept), then checks the new version.
 Everything is also written to flash.log next to this script.
 """
@@ -26,7 +26,7 @@ def say(msg=""):
 
 def find_port():
     for p in serial.tools.list_ports.comports():
-        if p.vid == 0x0403:  # FTDI chip on the Atom Lite
+        if p.vid == 0x0403:  # FTDI chip on the ESP32
             return p.device
     return None
 
@@ -34,7 +34,7 @@ def find_port():
 def ask(port, cmd, wait=3.0):
     s = serial.Serial()
     s.port, s.baudrate, s.timeout = port, 115200, 0.2
-    s.dtr = False  # opening the port must not reset the Atom
+    s.dtr = False  # opening the port must not reset the ESP32
     s.rts = False
     s.open()
     try:
@@ -75,18 +75,18 @@ def main():
 
 
 def flash():
-    bins = sorted(glob.glob(os.path.join(HERE, "z906_atom_v*_ota.bin")) or
-                  glob.glob(os.path.join(HERE, "..", "..", "..", "firmware", "bin", "z906_atom_v*_ota.bin")))
+    bins = sorted(glob.glob(os.path.join(HERE, "z906_esp32_v*_ota.bin")) or
+                  glob.glob(os.path.join(HERE, "..", "..", "..", "firmware", "bin", "z906_esp32_v*_ota.bin")))
     if not bins:
-        say("No z906_atom_v*_ota.bin next to this script.")
+        say("No z906_esp32_v*_ota.bin next to this script.")
         return 1
     fw = bins[-1]
     port = find_port()
     if not port:
-        say("Atom not found: plug it in with a USB-C data cable and try again.")
+        say("ESP32 not found: plug it in with a USB-C data cable and try again.")
         return 1
     info = ask(port, "info")
-    say(f"Atom on {port}, firmware {info.get('version') if info else 'unknown'}")
+    say(f"ESP32 on {port}, firmware {info.get('version') if info else 'unknown'}")
     say(f"Flashing {os.path.basename(fw)} ...")
     for baud in ("115200", "115200"):
         r = subprocess.run([sys.executable, "-m", "esptool", "--chip", "esp32", "--port", port,

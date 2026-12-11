@@ -1,4 +1,4 @@
-"""Physical wiring drawing: PSU, Atom Lite (Grove), relay module, BT receiver.
+"""Physical wiring drawing: PSU, ESP32 (Grove), relay module, BT receiver.
 Two common rails (+5 V, GND); crossings without a dot are not connected (drawn as hops)."""
 import matplotlib
 matplotlib.use('Agg')
@@ -106,10 +106,10 @@ def draw(path):
                 ha='center', zorder=9, arrowprops=dict(arrowstyle='->', color=GREEN, lw=1.6))
     T(ax, 8.85, yNC - 0.05, 'not\nused', ha='right', va='center', fontsize=8, color=GREY)
 
-    # ---------------- Atom Lite (right), Grove pins on its left side
+    # ---------------- ESP32 (right), Grove pins on its left side
     AX0, AX1, AY0, AY1 = 21.2, 25.6, 7.0, 12.6
     box(ax, AX0, AY0, AX1, AY1, '#f5f5f5')
-    T(ax, 23.6, 11.9, 'M5Stack\nAtom Lite', ha='center', va='center', fontsize=12, fontweight='bold')
+    T(ax, 23.6, 11.9, 'ESP32\n(Atom Lite)', ha='center', va='center', fontsize=12, fontweight='bold')
     T(ax, 23.6, 10.55, 'Grove port\n(HY2.0-4P)', ha='center', va='center', fontsize=9, color=GREY)
     T(ax, 23.4, 7.55, 'USB-C: see sheet 2', ha='center', va='center', fontsize=8.5, color=GREY)
     gp = [('G26', YEL, yIN), ('G32', WHITE, 9.75), ('5V', RED, 9.1), ('GND', BLACK, 8.45)]
@@ -120,10 +120,10 @@ def draw(path):
     # G26 -> IN
     wire(ax, [(AX0, yIN), (RT, yIN)], YEL)
     T(ax, 19.1, yIN + 0.28, 'G26 → IN  (yellow)', ha='center', fontsize=9.5, color='#a66f00', fontweight='bold')
-    # Atom 5V -> +5V rail
+    # ESP32 5V -> +5V rail
     wire(ax, [(AX0, 9.1), (20.4, 9.1), (20.4, Y5)], RED)
     dot(ax, 20.4, Y5, RED)
-    # Atom GND -> GND rail (hops over +5V rail)
+    # ESP32 GND -> GND rail (hops over +5V rail)
     wire(ax, [(AX0, 8.45), (20.9, 8.45)], BLACK)
     vhop(ax, 20.9, 8.45, YG, [Y5], BLACK)
     dot(ax, 20.9, YG, BLACK)
@@ -167,7 +167,7 @@ def draw(path):
     # ---------------- legend
     lx, ly = 26.4, 13.9
     T(ax, lx, ly, 'Wires', fontsize=11, fontweight='bold')
-    for i, (c, t) in enumerate([(RED, 'Atom side +5 V'), (BLACK, 'Atom side GND (common)'), (YEL, 'G26 signal (3.3 V)'),
+    for i, (c, t) in enumerate([(RED, 'ESP32 side +5 V'), (BLACK, 'ESP32 side GND (common)'), (YEL, 'G26 signal (3.3 V)'),
                                  (ISO, "receiver charger +5 V"), (SW, '+5 V switched by the relay'),
                                  (IGND, "receiver charger GND")]):
         y = ly - 0.6 - i * 0.55

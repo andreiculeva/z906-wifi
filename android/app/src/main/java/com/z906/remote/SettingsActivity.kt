@@ -77,7 +77,7 @@ class SettingsActivity : Activity() {
         c.put(autoOff)
         minutesField = minutes
 
-        // Atom light
+        // ESP32 light
         c.put(section("Light"))
         val ledSwitch = android.widget.Switch(this).apply {
             text = "Light on while in standby"
@@ -94,7 +94,7 @@ class SettingsActivity : Activity() {
         // Bluetooth receiver relay
         c.put(section("Bluetooth receiver"))
         val relayCard = ui.card(
-            ui.text("Relay (Atom G26)", 16f, bold = true),
+            ui.text("Relay (ESP32 G26)", 16f, bold = true),
             ui.text("Switches the Bluetooth receiver on while the speakers are on and this input is selected.", 14f, Ui.MUTED),
         )
         val relayBtn = ui.button(relayLabel(state?.relayInput ?: 0)) { chooseRelayInput() }

@@ -1,12 +1,14 @@
 # Android
-android/.gradle/
-android/build/
-android/app/build/
-android/local.properties
-android/.idea/
-*.iml
 # Python
-__pycache__/
 # Test binaries
+*.iml
+*.pyc
+__pycache__/
+android/.gradle/
+android/.idea/
+android/app/build/
+android/build/
+android/local.properties
+build/
 firmware/test/test_link
 firmware/test/test_wifi

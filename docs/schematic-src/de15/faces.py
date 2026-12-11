@@ -48,8 +48,8 @@ face(ax, 0, 'MALE  (pins) — front view', 'looking at the pins\n(the side that 
 face(ax, 9.5, 'FEMALE  (holes) — front view', 'looking into the holes\n(the side the console cable plugs into)', True)
 
 # legend
-items = [('#212121', 'GND (3, 6)'), ('#c62828', '3.3 V (11)'), ('#ef6c00', 'serial 12 → Atom'),
-         ('#f9a825', 'serial 13 → Atom'), ('#00838f', 'pin 15 → Atom'), ('#7b1fa2', 'amp presence (8)'),
+items = [('#212121', 'GND (3, 6)'), ('#c62828', '3.3 V (11)'), ('#ef6c00', 'serial 12 → ESP32'),
+         ('#f9a825', 'serial 13 → ESP32'), ('#00838f', 'pin 15 → ESP32'), ('#7b1fa2', 'amp presence (8)'),
          ('#5c7fa3', 'audio (1, 2, 4, 5)'), ('#9e9e9e', 'other, pass through'), ('#e0e0e0', '14: not connected')]
 for i, (c, t) in enumerate(items):
     y = 3.2 - i * 0.62

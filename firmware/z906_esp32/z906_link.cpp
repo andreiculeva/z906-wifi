@@ -126,15 +126,15 @@ void Link::handleAmpFrame(const std::vector<uint8_t>& f, uint32_t now) {
     trackEcho(f[0]);
   }
 
-  // Responses to the Atom's own read requests are swallowed: the console did
+  // Responses to the ESP32's own read requests are swallowed: the console did
   // not ask for them and amp-format status would confuse it.
-  if (atomRead_.active) {
-    if (!multi && hasEcho(atomRead_.cmd) && !atomRead_.echoSeen && f[0] == atomRead_.cmd) {
-      atomRead_.echoSeen = true;
+  if (espRead_.active) {
+    if (!multi && hasEcho(espRead_.cmd) && !espRead_.echoSeen && f[0] == espRead_.cmd) {
+      espRead_.echoSeen = true;
       return;
     }
-    if (multi && f.size() > 1 && f[1] == atomRead_.type) {
-      atomRead_.active = false;
+    if (multi && f.size() > 1 && f[1] == espRead_.type) {
+      espRead_.active = false;
       st_.ampResponding = true;
       flushConsoleQueue();
       return;
@@ -258,9 +258,9 @@ void Link::sendToAmp(const std::vector<uint8_t>& f) {
 }
 
 bool Link::ampLocked() const {
-  // The amp must not receive anything while a multi-byte reply to the Atom is
+  // The amp must not receive anything while a multi-byte reply to the ESP32 is
   // pending or in progress (it would restart/corrupt the reply).
-  return atomRead_.active;
+  return espRead_.active;
 }
 
 void Link::flushConsoleQueue() {
@@ -274,7 +274,7 @@ void Link::flushConsoleQueue() {
 // Scheduler
 // ---------------------------------------------------------------------------
 bool Link::canInject(uint32_t now) const {
-  if (atomRead_.active || conRead_.active) return false;
+  if (espRead_.active || conRead_.active) return false;
   if (ampP_.inFrame() || conP_.inFrame()) return false;
   if (!consoleQueue_.empty()) return false;
   if (lastConsoleRxMs_ != 0 && now - lastConsoleRxMs_ < CONSOLE_QUIET) return false;
@@ -310,7 +310,7 @@ void Link::tick(uint32_t now) {
   if (ampP_.inFrame() && now - ampP_.startMs > FRAME_TIMEOUT) {
     std::vector<uint8_t> f;
     f.swap(ampP_.buf);
-    if (!atomRead_.active) forwardToConsole(f, now);
+    if (!espRead_.active) forwardToConsole(f, now);
   }
   if (conP_.inFrame() && now - conP_.startMs > FRAME_TIMEOUT) {
     std::vector<uint8_t> f;
@@ -319,8 +319,8 @@ void Link::tick(uint32_t now) {
   }
 
   // Read timeouts.
-  if (atomRead_.active && now - atomRead_.sentMs > READ_TIMEOUT) {
-    atomRead_.active = false;
+  if (espRead_.active && now - espRead_.sentMs > READ_TIMEOUT) {
+    espRead_.active = false;
     st_.ampResponding = false;
   }
   if (conRead_.active && now - conRead_.sentMs > READ_TIMEOUT) {
@@ -330,7 +330,7 @@ void Link::tick(uint32_t now) {
 
   // Run queued operations.
   // Steps after a read (CALL) depend on its reply, so wait for it to finish.
-  while (!ops_.empty() && !atomRead_.active) {
+  while (!ops_.empty() && !espRead_.active) {
     Op& op = ops_.front();
     if (op.kind == Op::DELAY) {
       if (!delayArmed_) {
@@ -352,7 +352,7 @@ void Link::tick(uint32_t now) {
     const uint8_t b = op.b;
     const bool isRead = op.kind == Op::READ;
     ops_.pop_front();
-    if (isRead) atomRead_ = PendingRead{true, b, readTypeFor(b), false, now};
+    if (isRead) espRead_ = PendingRead{true, b, readTypeFor(b), false, now};
     io_.writeAmp(b);
     nextInjectMs_ = now + INJECT_GAP;
     break;  // one byte per tick

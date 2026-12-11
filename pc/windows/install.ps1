@@ -1,12 +1,12 @@
 # Z906 controller installer for Windows (run through install.cmd, as administrator).
-# Installs Python if needed, the Python packages, flashes the Atom to firmware
-# 1.5.1 if it is older, and starts the controller now and at every logon.
+# Installs Python if needed, the Python packages, flashes the ESP32 to firmware
+# 1.5.2 if it is older, and starts the controller now and at every logon.
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dest = Join-Path $env:ProgramData 'Z906'
 $taskName = 'Z906 controller'
-$fwVersion = '1.5.1'
-$fwFile = 'z906_atom_v1.5.1_ota.bin'
+$fwVersion = '1.5.2'
+$fwFile = 'z906_esp32_v1.5.2_ota.bin'
 # Works both from the release folder (files next to this script) and from a
 # clone of the repository (pc\z906d.py, firmware\bin\...).
 function Find-File($names) { foreach ($n in $names) { $p = Join-Path $here $n; if (Test-Path $p) { return (Resolve-Path $p).Path } }; throw "Missing file: $($names[0])" }
@@ -65,15 +65,15 @@ try {
     Copy-Item -Force -Path (Find-File @('z906d.py', '..\z906d.py')), (Find-File @('helper.py')) -Destination $dest
     Copy-Item -Force -Path (Find-File @("firmware\$fwFile", "..\..\firmware\bin\$fwFile")) -Destination $dest
 
-    # ---------------------------------------------------------------- Atom firmware
-    Step 'Atom Lite'
+    # ---------------------------------------------------------------- ESP32 firmware
+    Step 'ESP32'
     $port = (& $py (Join-Path $dest 'helper.py') port | Out-String).Trim()
     if (-not $port) {
-        Write-Warning 'The Atom was not found on USB. Plug it in (data cable) and run this installer again to update its firmware.'
+        Write-Warning 'The ESP32 was not found on USB. Plug it in (data cable) and run this installer again to update its firmware.'
     } else {
         $ver = (& $py (Join-Path $dest 'helper.py') version $port | Out-String).Trim()
         if (-not $ver) { $ver = '0' }
-        Write-Host "Atom on $port, firmware $ver"
+        Write-Host "ESP32 on $port, firmware $ver"
         $needFlash = $true
         try { $needFlash = ([version]$ver) -lt ([version]$fwVersion) } catch { $needFlash = $true }
         if ($needFlash) {
@@ -81,7 +81,7 @@ try {
             Run $py @('-m', 'esptool', '--chip', 'esp32', '--port', $port, '--baud', '115200', 'write-flash', '0x10000', (Join-Path $dest $fwFile)) 'Flashing'
             Start-Sleep -Seconds 5
             $ver = (& $py (Join-Path $dest 'helper.py') version $port | Out-String).Trim()
-            Write-Host "Atom now reports firmware $ver"
+            Write-Host "ESP32 now reports firmware $ver"
         } else {
             Write-Host 'Firmware is up to date.'
         }
@@ -136,11 +136,11 @@ try {
         $addr = if ($httpPort -eq 80) { $info.ip } else { "$($info.ip):$httpPort" }
         Write-Host ''
         Write-Host 'All set!' -ForegroundColor Green
-        Write-Host "  Atom $($info.id), firmware $($info.version), mode $($info.mode)"
+        Write-Host "  ESP32 $($info.id), firmware $($info.version), mode $($info.mode)"
         Write-Host "  Control page: http://$addr/"
         Write-Host "  In the Android app: 'It's already on my Wi-Fi', or enter $addr"
     } elseif ($info) {
-        Write-Warning 'The controller is running but cannot talk to the Atom yet. Is it plugged in by USB? Log:'
+        Write-Warning 'The controller is running but cannot talk to the ESP32 yet. Is it plugged in by USB? Log:'
         if (Test-Path $log) { Get-Content $log -Tail 15 }
     } else {
         Write-Warning 'The controller did not answer. Log:'

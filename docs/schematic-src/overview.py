@@ -23,7 +23,7 @@ def wire(pts, color, lw=2.4, ls='-', label=None, lx=None, ly=None, lc=None, ha='
 
 # Blocks
 box(0.3, 8.2, 3.6, 2.2, 'USB charger', '5 V, ≥ 2 A\n(isolated, branded)')
-box(6.0, 7.2, 4.0, 4.2, 'M5Stack\nAtom Lite', 'bridge firmware')
+box(6.0, 7.2, 4.0, 4.2, 'ESP32\n(Atom Lite)', 'bridge firmware')
 box(12.6, 7.4, 4.2, 3.8, 'Switch board', 'Q1, Q2, R1–R3\n(perfboard)')
 box(19.0, 8.2, 3.0, 2.2, 'J1', 'USB-A female\nbreakout')
 box(23.4, 8.0, 3.3, 2.6, 'Bluetooth\nreceiver 1', '5 V USB powered')
@@ -35,7 +35,7 @@ box(23.4, 4.2, 3.3, 2.6, 'Bluetooth\nreceiver 2', 'optional', dashed=True)
 
 # Power
 wire([(3.9, 9.3), (6.0, 9.3)], RED, lw=3.4, label='USB-C cable', lx=4.95, ly=9.75)
-# Atom Grove port -> switch board
+# ESP32 Grove port -> switch board
 wire([(10.0, 10.6), (12.6, 10.6)], RED, label='5V', lx=11.3, ly=10.95)
 wire([(10.0, 9.9), (12.6, 9.9)], BLK, label='GND', lx=11.3, ly=10.25)
 wire([(10.0, 9.2), (12.6, 9.2)], YEL, label='G26 (CH1)', lx=11.3, ly=9.55, lc='#8d6e00')

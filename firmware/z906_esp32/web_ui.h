@@ -31,8 +31,8 @@ select{width:100%;padding:10px;margin-top:8px;border-radius:10px;background:#2a3
 <div class="card"><label>Subwoofer <b id="sv"></b></label><input id="sub" type="range" min="0" max="43" style="width:100%">
 <label>Center <b id="cv"></b></label><input id="center" type="range" min="0" max="43" style="width:100%">
 <label>Rear <b id="rv"></b></label><input id="rear" type="range" min="0" max="43" style="width:100%"></div>
-<div class="card"><label>Settings</label><label class="sw"><input type="checkbox" id="sled"> Atom light on while in standby</label><label>Auto-off after silence</label><select id="aoff"></select><div class="mut">Only for speakers switched on remotely (Wi-Fi, app, PC).</div></div>
-<div class="card"><label>Bluetooth receiver <b id="rs"></b></label><div class="mut">The relay (Atom G26) switches the receiver on while the speakers are on and this input is selected.</div><select id="relay"></select></div>
+<div class="card"><label>Settings</label><label class="sw"><input type="checkbox" id="sled"> ESP32 light on while in standby</label><label>Auto-off after silence</label><select id="aoff"></select><div class="mut">Only for speakers switched on remotely (Wi-Fi, app, PC).</div></div>
+<div class="card"><label>Bluetooth receiver <b id="rs"></b></label><div class="mut">The relay (ESP32 G26) switches the receiver on while the speakers are on and this input is selected.</div><select id="relay"></select></div>
 <p class="mut" style="text-align:center"><a href="/update" style="color:#8a939e">Firmware update</a></p>
 </main><script>
 const IN=["5.1 3.5mm","RCA","Optical 1","Optical 2","Coax","AUX"],FX=[["3d","3D"],["21","2.1"],["41","4.1"],["none","Off"]];
@@ -135,7 +135,7 @@ static const char UPDATE_UI[] PROGMEM = R"HTML(<!doctype html>
 input,button{width:100%;padding:12px;margin:8px 0;font-size:16px;border-radius:10px;border:0}
 button{background:#4fc3f7;color:#000;font-weight:600}progress{width:100%;height:18px}.mut{color:#8a939e}</style></head><body>
 <h2>Firmware update</h2>
-<p class="mut">Choose <b>z906_atom_vX.Y.Z_ota.bin</b> (not the _full file). The speakers keep working; the bridge restarts when done.</p>
+<p class="mut">Choose <b>z906_esp32_vX.Y.Z_ota.bin</b> (not the _full file). The speakers keep working; the bridge restarts when done.</p>
 <input type="file" id="f" accept=".bin"><button id="go">Upload</button>
 <progress id="p" max="100" value="0"></progress><p id="m" class="mut"></p>
 <script>

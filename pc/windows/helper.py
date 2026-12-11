@@ -1,4 +1,4 @@
-"""Small helper for install.ps1: find the Atom's COM port, read its firmware version."""
+"""Small helper for install.ps1: find the ESP32's COM port, read its firmware version."""
 import json
 import sys
 import time
@@ -9,7 +9,7 @@ import serial.tools.list_ports
 
 def find_port():
     for p in serial.tools.list_ports.comports():
-        if p.vid == 0x0403:  # FTDI chip on the Atom Lite
+        if p.vid == 0x0403:  # FTDI chip on the ESP32
             return p.device
     return ""
 
@@ -17,7 +17,7 @@ def find_port():
 def version(port):
     s = serial.Serial()
     s.port, s.baudrate, s.timeout = port, 115200, 0.3
-    s.dtr = False  # don't reset the Atom
+    s.dtr = False  # don't reset the ESP32
     s.rts = False
     s.open()
     try:

@@ -17,7 +17,7 @@ def footer(canvas, doc):
     canvas.saveState()
     canvas.setFont('DV', 7.5)
     canvas.setFillColor(MUTED)
-    canvas.drawString(MARGIN, 8 * mm, 'Z906 Wi-Fi bridge · console power button (Atom G32 → PC817) · rev. 1.0 · 8 Dec 2026')
+    canvas.drawString(MARGIN, 8 * mm, 'Z906 Wi-Fi bridge · console power button (ESP32 G32 → PC817) · rev. 1.0 · 8 Dec 2026')
     canvas.drawRightString(PAGE[0] - MARGIN, 8 * mm, f'Sheet {doc.page} of {SHEETS}')
     canvas.setStrokeColor(LINE)
     canvas.line(MARGIN, 11 * mm, PAGE[0] - MARGIN, 11 * mm)
@@ -40,7 +40,7 @@ def build(out):
     here = os.path.dirname(os.path.abspath(__file__))
 
     # ---------------- Sheet 1: schematic
-    s.append(Paragraph('Console power button: Atom presses it through an optocoupler', H1))
+    s.append(Paragraph('Console power button: ESP32 presses it through an optocoupler', H1))
     s.append(Paragraph('Lets the app switch the console (and with it the speakers) on and off exactly like its own '
                        'power button. No IR, no change to the serial wiring. One signal travels down the existing '
                        'console cable on the unused pin 14.', SUB))
@@ -52,7 +52,7 @@ def build(out):
             'G32 goes high for 0.3 s → about 6 mA flows through R1 and the PC817\'s LED.',
             'The LED switches on the PC817\'s transistor, which connects pad A to pad B: the console sees a normal '
             'press of its power button.',
-            'The Atom already sees whether the console is on (pin 15), so it presses only when needed and checks '
+            'The ESP32 already sees whether the console is on (pin 15), so it presses only when needed and checks '
             'the result. It never toggles the wrong way.'], w3),
         note_box('Two checks before soldering (sheet 2)', [
             '<b>1.</b> Does the console cable have a wire on pin 14? If not, run one thin extra wire instead.',
@@ -75,7 +75,7 @@ def build(out):
         ['Ref', 'Part', 'Value / type', 'Notes'],
         ['U1', 'Optocoupler', '<b>PC817</b> (PC817C or any PC817 / EL817 / LTV-817 / FOD817), DIP-4',
          'Through-hole is easiest to hand-solder. Sold in packs of 10–50 for a few euros.'],
-        ['R1', 'Resistor', '<b>330 Ω</b>, ¼ W', '220–470 Ω all work. Sits in the adapter, between Atom G32 and female pin 14.'],
+        ['R1', 'Resistor', '<b>330 Ω</b>, ¼ W', '220–470 Ω all work. Sits in the adapter, between ESP32 G32 and female pin 14.'],
         ['—', 'Wire', 'Thin insulated wire, ~0.14–0.25 mm² (AWG 24–26)', '3 short pieces inside the console; '
          'one extra ~3 m piece only if the cable has no pin 14 wire.'],
         ['—', 'Insulation', 'Heat-shrink, Kapton tape or a dab of hot glue',
@@ -103,7 +103,7 @@ def build(out):
               'Solder to the button legs on the underside of the board, or to nearby pads on the same track.'],
         ['4', '<b>Insulate and fix U1</b> (heat-shrink each leg or Kapton tape, then hot glue) where it doesn\'t touch '
               'anything and doesn\'t block the button. Close the console.'],
-        ['5', '<b>Adapter side.</b> Solder <b>R1 (330 Ω)</b> between Atom <b>G32</b> (Grove port) and the '
+        ['5', '<b>Adapter side.</b> Solder <b>R1 (330 Ω)</b> between ESP32 <b>G32</b> (Grove port) and the '
               '<b>female</b> breakout\'s <b>pin 14</b>. Leave the <b>male</b> (subwoofer) side pin 14 '
               '<b>unconnected</b>.'],
         ['6', '<b>Test</b> as on sheet 3 before relying on it.'],
@@ -128,7 +128,7 @@ def build(out):
         ['1. Button still works', 'Everything plugged in, subwoofer on. Press the console\'s power button normally.',
          'Console turns on and off as before. If not: U1 output is reversed or shorted (check pads A/B).'],
         ['2. Manual press (no firmware needed)', 'At the adapter, briefly (½ s) touch the <b>G32 end of R1</b> to '
-         '<b>pin 11 (3.3 V)</b> with a wire. Disconnect R1 from G32 for this test or leave the Atom unplugged.',
+         '<b>pin 11 (3.3 V)</b> with a wire. Disconnect R1 from G32 for this test or leave the ESP32 unplugged.',
          'Console toggles on/off each touch, exactly like pressing the button.'],
         ['3. From the app', 'Reconnect R1 to G32. With firmware 1.3.2, use power on/off in the app.',
          'Console and speakers switch together in about 1 s. Status shows the real state.'],

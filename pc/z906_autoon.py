@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turn the Z906 on when the mini PC starts playing audio.
 
-It watches the PC's sound output; when playback starts it asks the Atom bridge
+It watches the PC's sound output; when playback starts it asks the ESP32 bridge
 to switch the speakers on (and optionally select an input). Switching off is
 done by the bridge itself after N minutes of silence (auto-off setting in the
 app), so this script only needs to switch on.

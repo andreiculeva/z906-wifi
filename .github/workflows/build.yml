@@ -44,11 +44,11 @@ jobs:
         working-directory: firmware/test
         run: |
           g++ -std=c++17 -Wall -Wextra -O1 -fsanitize=address,undefined \
-            -I../z906_atom test_link.cpp ../z906_atom/z906_link.cpp -o test_link
+            -I../z906_esp32 test_link.cpp ../z906_esp32/z906_link.cpp -o test_link
           ./test_link
       - name: Wi-Fi logic tests (simulated radio + router)
         working-directory: firmware/test
         run: |
           g++ -std=c++17 -Wall -Wextra -O1 -fsanitize=address,undefined \
-            -I../z906_atom test_wifi.cpp ../z906_atom/wifi_policy.cpp -o test_wifi
+            -I../z906_esp32 test_wifi.cpp ../z906_esp32/wifi_policy.cpp -o test_wifi
           ./test_wifi

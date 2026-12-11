@@ -1,9 +1,0 @@
-{
-  "additionalFiles": "../..,../..,../..,../..,../..",
-  "compiler.optimization_flags": "-Os",
-  "customBuildProperties": "runtime.tools.ctags.path=/home/claude/tools/fakectags,build.warn_data_percentage=75",
-  "fqbn": "esp32:esp32:m5stack_atom:PartitionScheme=min_spiffs",
-  "hardwareFolders": "/home/claude/tools/ard/packages",
-  "otherLibrariesFolders": "/home/claude/tools/sketchbook/libraries",
-  "sketchLocation": "/home/claude/z906-wifi/firmware/z906_atom"
-}

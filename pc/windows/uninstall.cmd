@@ -1,5 +1,5 @@
 @echo off
-rem Removes the Z906 controller (the Atom keeps its firmware).
+rem Removes the Z906 controller (the ESP32 keeps its firmware).
 net session >nul 2>&1
 if errorlevel 1 (
   powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs"

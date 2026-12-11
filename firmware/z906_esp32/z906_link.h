@@ -194,7 +194,7 @@ class Link {
   Io io_;
   State st_;
   Parser ampP_, conP_;
-  PendingRead atomRead_, conRead_;
+  PendingRead espRead_, conRead_;
   std::deque<Op> ops_;
   std::deque<std::vector<uint8_t>> consoleQueue_;
   uint32_t delayUntil_ = 0;
@@ -208,7 +208,7 @@ class Link {
   bool refreshPending_ = true;  // read status right after boot
 
   bool consoleActive_ = false;
-  bool remoteHold_ = false;  // Atom is holding the amp on (console off)
+  bool remoteHold_ = false;  // ESP32 is holding the amp on (console off)
   bool forceOff_ = false;    // off requested while console is on, IR failed: amp muted
   enum IrState { IR_NONE, IR_ON, IR_OFF };
   IrState ir_ = IR_NONE;

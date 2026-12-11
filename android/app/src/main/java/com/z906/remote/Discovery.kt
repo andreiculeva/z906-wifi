@@ -29,7 +29,7 @@ class Discovery(context: Context) {
 
     companion object {
         const val SCAN_AFTER_MS = 3000L
-        // The Atom answers on 80; the mini PC controller on 80, 8081 or 8080.
+        // The ESP32 answers on 80; the mini PC controller on 80, 8081 or 8080.
         val PORTS = intArrayOf(80, 8081, 8080)
     }
 
