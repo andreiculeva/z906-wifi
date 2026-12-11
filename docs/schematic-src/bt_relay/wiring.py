@@ -1,4 +1,4 @@
-"""Physical wiring drawing: PSU, Atom Lite (Grove), relay module, BT receivers.
+"""Physical wiring drawing: PSU, Atom Lite (Grove), relay module, BT receiver.
 Two common rails (+5 V, GND); crossings without a dot are not connected (drawn as hops)."""
 import matplotlib
 matplotlib.use('Agg')
@@ -145,18 +145,12 @@ def draw(path):
         T(ax, 3.3, y0 + 0.55, 'audio → Z906 input', ha='center', fontsize=8.5, color=GREY)
         dot(ax, 5.2, y0 + 1.6, SW); T(ax, 5.35, y0 + 1.15, '+5 V', fontsize=8.5, color=SW, fontweight='bold')
         dot(ax, 1.4, y0 + 0.5, BLACK); T(ax, 1.55, y0 + 0.08, 'GND', fontsize=8, fontweight='bold')
-    receiver(9.6, 'BT receiver 1')
-    receiver(5.6, 'BT receiver 2')
-    T(ax, 3.3, 5.6 + 2.35, '(optional)', ha='center', fontsize=9, color=GREY)
-    # NO -> receivers (switched)
-    wire(ax, [(LT, yNO), (6.5, yNO), (6.5, 11.2), (5.2, 11.2)], SW)
-    wire(ax, [(6.5, yNO), (6.5, 7.2), (5.2, 7.2)], SW)
-    dot(ax, 6.5, yNO, SW)
-    T(ax, 7.75, yNO + 0.32, 'NO → receivers', ha='center', fontsize=9, color=SW, fontweight='bold')
-    # receivers GND -> GND rail via far left
-    wire(ax, [(1.4, 10.1), (0.2, 10.1), (0.2, YG)], BLACK)
-    wire(ax, [(1.4, 6.1), (0.2, 6.1)], BLACK)
-    dot(ax, 0.2, 6.1, BLACK)
+    receiver(8.8, 'BT receiver')
+    # NO -> receiver (switched)
+    wire(ax, [(LT, yNO), (5.2, yNO)], SW)
+    T(ax, 7.2, yNO + 0.32, 'NO → receiver +5 V', ha='center', fontsize=9, color=SW, fontweight='bold')
+    # receiver GND -> GND rail via far left
+    wire(ax, [(1.4, 9.3), (0.2, 9.3), (0.2, YG)], BLACK)
 
     # ---------------- legend
     lx, ly = 26.4, 13.9

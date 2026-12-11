@@ -17,7 +17,7 @@ def footer(canvas, doc):
     canvas.saveState()
     canvas.setFont('DV', 7.5)
     canvas.setFillColor(MUTED)
-    canvas.drawString(MARGIN, 8 * mm, 'Z906 Wi-Fi bridge · Bluetooth receivers on a relay (Atom G26) · rev. 1.0 · 11 Dec 2026')
+    canvas.drawString(MARGIN, 8 * mm, 'Z906 Wi-Fi bridge · Bluetooth receiver on a relay (Atom G26) · rev. 1.1 · 11 Dec 2026')
     canvas.drawRightString(PAGE[0] - MARGIN, 8 * mm, f'Sheet {doc.page} of {SHEETS}')
     canvas.setStrokeColor(LINE)
     canvas.line(MARGIN, 11 * mm, PAGE[0] - MARGIN, 11 * mm)
@@ -34,14 +34,14 @@ def build(out):
     here = os.path.dirname(os.path.abspath(__file__))
     doc = SimpleDocTemplate(out, pagesize=PAGE, leftMargin=MARGIN, rightMargin=MARGIN,
                             topMargin=10 * mm, bottomMargin=14 * mm,
-                            title='Z906 Bluetooth receivers on a relay: wiring', author='Z906 Wi-Fi bridge')
+                            title='Z906 Bluetooth receiver on a relay: wiring', author='Z906 Wi-Fi bridge')
     s = []
 
     # ---------------- Sheet 1
-    s.append(Paragraph('Bluetooth receivers switched by a relay: wiring', H1))
-    s.append(Paragraph('One 5 V supply feeds the Atom, the relay and the receivers. All +5 V points are joined '
+    s.append(Paragraph('Bluetooth receiver switched by a relay: wiring', H1))
+    s.append(Paragraph('One 5 V supply feeds the Atom, the relay and the Bluetooth receiver. All +5 V points are joined '
                        '(J1), all GND points are joined (J2). The Atom switches the relay with G26; the relay '
-                       'switches the receivers\' +5 V. Terminal order as on your board (left: NO, COM, NC · '
+                       'switches the receiver\'s +5 V. Terminal order as on your board (left: NO, COM, NC · '
                        'right: IN, DC−, DC+).', SUB))
     s.append(img(os.path.join(here, 'bt_relay_wiring.png'), W))
     s.append(PageBreak())
@@ -55,12 +55,12 @@ def build(out):
         ['2', 'PSU − (GND)', 'J2 (common GND)', 'black', 'same gauge as #1'],
         ['3', 'J1', 'Atom Grove <b>5V</b> (red)', 'red', 'powers the Atom (see "USB and the 5 V supply" below)'],
         ['4', 'J2', 'Atom Grove <b>GND</b> (black)', 'black', ''],
-        ['5', 'Atom Grove <b>G26</b> (yellow)', 'Relay <b>IN</b>', 'yellow', '3.3 V signal: high = receivers on'],
+        ['5', 'Atom Grove <b>G26</b> (yellow)', 'Relay <b>IN</b>', 'yellow', '3.3 V signal: high = receiver on'],
         ['6', 'J1', 'Relay <b>DC+</b>', 'red', 'powers the relay coil'],
         ['7', 'J2', 'Relay <b>DC−</b>', 'black', ''],
         ['8', 'J1', 'Relay <b>COM</b>', 'red', 'a short link DC+ → COM on the board works too'],
-        ['9', 'Relay <b>NO</b>', 'Receiver(s) <b>+5 V</b>', 'red', 'switched +5 V; both receivers in parallel'],
-        ['10', 'J2', 'Receiver(s) <b>GND</b>', 'black', ''],
+        ['9', 'Relay <b>NO</b>', 'Receiver <b>+5 V</b>', 'red', 'switched +5 V'],
+        ['10', 'J2', 'Receiver <b>GND</b>', 'black', ''],
         ['—', 'Relay <b>NC</b>', '—', '—', 'not used'],
         ['—', 'Atom Grove <b>G32</b> (white)', '—', '—', 'not used (spare); insulate the wire end'],
     ]
@@ -69,7 +69,7 @@ def build(out):
     w3 = (W - 10) / 3
     s.append(row([
         note_box('Settings on the relay board', [
-            '<b>Jumper on H</b> (high-level trigger): G26 at 3.3 V → relay on → receivers on; G26 at 0 V → off.',
+            '<b>Jumper on H</b> (high-level trigger): G26 at 3.3 V → relay on → receiver on; G26 at 0 V → off.',
             'With the jumper on L the relay would be <b>on</b> whenever the Atom is off or rebooting.',
             'The green/red LEDs on the board: PWR = board powered; the other lights when the relay is on.'], w3,
             color=GREEN, bg=colors.HexColor('#edf7ee')),
@@ -80,8 +80,8 @@ def build(out):
             'Or leave wire #3 off while it is on USB: USB powers the Atom; keep wire #4 (GND) connected.'], w3,
             color=RED, bg=colors.HexColor('#fdecea')),
         note_box('Current (5 V supply)', [
-            'Atom 0.1 A, up to 0.4 A in Wi-Fi bursts · relay coil 0.08 A · each receiver 0.15 A.',
-            'Total: about 0.65 A with one receiver, 0.8 A with two → use a <b>2 A</b> supply.',
+            'Atom 0.1 A, up to 0.4 A in Wi-Fi bursts · relay coil 0.08 A · receiver 0.15 A.',
+            'Total: about 0.65 A peak → a <b>1 A</b> supply works; <b>2 A</b> gives comfortable margin.',
             'Joins: lever connectors (e.g. WAGO 221), a screw terminal strip, or soldered and heat-shrunk.'], w3),
     ], [w3 + 5, w3 + 5, w3]))
     s.append(PageBreak())
@@ -107,21 +107,21 @@ def build(out):
     s.append(Spacer(1, 6))
     tests = [
         ['Test', 'How', 'Expected'],
-        ['1. Power', 'Supply on, receivers not yet connected.',
+        ['1. Power', 'Supply on, receiver not yet connected.',
          'Atom LED lights; relay board PWR LED on; relay LED off, no click.'],
         ['2. Relay by hand', 'Disconnect G26 from IN. Touch IN briefly to J1 (+5 V), then release.',
          'Click on, relay LED on; click off when released. (With jumper on H.)'],
         ['3. Switched output', 'Multimeter between NO and GND while doing test 2.',
          '0 V released, 5 V while IN is high.'],
-        ['4. Receivers', 'Connect the receivers (#9, #10), reconnect G26 → IN.',
-         'Receivers stay off until the firmware switches the relay (below).'],
+        ['4. Receiver', 'Connect the receiver (#9, #10), reconnect G26 → IN.',
+         'Receiver stays off until the firmware switches the relay (below).'],
     ]
     s.append(table(tests, [34 * mm, 105 * mm, W - 139 * mm]))
     s.append(Spacer(1, 6))
     s.append(note_box('Firmware', [
-        'The relay output (G26) is not switched by the firmware yet. Tell Claude which Z906 input the receivers '
-        'are connected to (1 = 5.1 3.5 mm, 2 = RCA, 3 = Optical 1, 4 = Optical 2, 5 = Coax, 6 = AUX): the Atom will '
-        'then switch them on when that input is selected and the speakers are on, and off otherwise, with a '
+        'The relay output (G26) is not switched by the firmware yet. Tell Claude which Z906 input the receiver '
+        'is connected to (1 = 5.1 3.5 mm, 2 = RCA, 3 = Optical 1, 4 = Optical 2, 5 = Coax, 6 = AUX): the Atom will '
+        'then switch it on when that input is selected and the speakers are on, and off otherwise, with a '
         'manual on/off in the app.'], W, color=ACCENT))
 
     doc.build(s, onFirstPage=footer, onLaterPages=footer)
