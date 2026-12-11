@@ -1,5 +1,7 @@
 # Z906 Wi-Fi bridge
 
+**📱 [Download the Android app (z906-remote.apk)](https://github.com/andreiculeva/z906-wifi/releases/download/latest/z906-remote.apk)** · always the newest build · **⚙️ [Atom firmware](firmware/bin)**
+
 Wi-Fi control for the Logitech Z906 that keeps the original console. An M5Stack Atom Lite sits between the console cable and the subwoofer, relays their conversation, and adds:
 
 - power on/off, volume, mute, input, effect, and sub/center/rear levels over Wi-Fi

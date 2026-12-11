@@ -32,7 +32,7 @@ jobs:
         run: |
           cp app/build/outputs/apk/release/*.apk z906-remote.apk
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest z906-remote.apk --prerelease --target "$GITHUB_SHA" \
+          gh release create latest z906-remote.apk --latest --target "$GITHUB_SHA" \
             --title "Z906 Remote – latest build" \
             --notes "Android app built from $GITHUB_SHA. Install z906-remote.apk on the phone (allow installing from this source)."
 
