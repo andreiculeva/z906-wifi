@@ -27,6 +27,7 @@ data class Z906State(
     val autoOff: Int,
     val relay: Boolean,
     val relayInput: Int,
+    val standbyLed: Boolean,
     val rssi: Int,
     val id: String,
     val name: String,
@@ -55,6 +56,7 @@ data class Z906State(
                 autoOff = j.optInt("autoOff"),
                 relay = j.optBoolean("relay"),
                 relayInput = j.optInt("relayInput"),
+                standbyLed = j.optBoolean("standbyLed", true),
                 rssi = j.optInt("rssi"),
                 id = j.optString("id", ""),
                 name = j.optString("name", "z906"),
@@ -117,6 +119,7 @@ class Z906Api(
     fun effect(value: String) = Z906State.fromJson(get("/api/effect", "value" to value))
     fun readTemperature() = Z906State.fromJson(get("/api/temp"))
     fun setAutoOff(minutes: Int) = Z906State.fromJson(post("/api/config", "autoOff" to minutes.toString()))
+    fun setStandbyLed(on: Boolean) = Z906State.fromJson(post("/api/config", "standbyLed" to if (on) "1" else "0"))
     fun setRelayInput(input: Int) = Z906State.fromJson(post("/api/config", "relayInput" to input.toString()))
     fun setName(name: String) = Z906State.fromJson(post("/api/config", "name" to name))
 

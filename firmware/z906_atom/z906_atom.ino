@@ -28,7 +28,7 @@
 #include "wifi_policy.h"
 #include "z906_link.h"
 
-#define FW_VERSION "1.5.0"
+#define FW_VERSION "1.5.1"
 
 // ---- Pins (Atom Lite) -------------------------------------------------------
 // All six DE-15 signals use the Atom Lite's 2.54 mm header. The Grove port

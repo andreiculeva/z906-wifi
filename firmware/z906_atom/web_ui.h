@@ -19,6 +19,7 @@ button.sel{background:var(--acc);color:#000}
 .row{display:flex;align-items:center;gap:10px}.row input{flex:1}
 input[type=range]{accent-color:var(--acc)}
 label{display:block;margin:8px 0 2px}
+.sw{display:flex;align-items:center;gap:10px;margin:10px 0}.sw input{width:20px;height:20px;accent-color:var(--acc)}
 select{width:100%;padding:10px;margin-top:8px;border-radius:10px;background:#2a313a;color:var(--fg);border:0;font-size:15px}
 </style></head><body><main>
 <h1>Logitech Z906</h1>
@@ -30,6 +31,7 @@ select{width:100%;padding:10px;margin-top:8px;border-radius:10px;background:#2a3
 <div class="card"><label>Subwoofer <b id="sv"></b></label><input id="sub" type="range" min="0" max="43" style="width:100%">
 <label>Center <b id="cv"></b></label><input id="center" type="range" min="0" max="43" style="width:100%">
 <label>Rear <b id="rv"></b></label><input id="rear" type="range" min="0" max="43" style="width:100%"></div>
+<div class="card"><label>Settings</label><label class="sw"><input type="checkbox" id="sled"> Atom light on while in standby</label><label>Auto-off after silence</label><select id="aoff"></select><div class="mut">Only for speakers switched on remotely (Wi-Fi, app, PC).</div></div>
 <div class="card"><label>Bluetooth receiver <b id="rs"></b></label><div class="mut">The relay (Atom G26) switches the receiver on while the speakers are on and this input is selected.</div><select id="relay"></select></div>
 <p class="mut" style="text-align:center"><a href="/update" style="color:#8a939e">Firmware update</a></p>
 </main><script>
@@ -41,6 +43,10 @@ IN.forEach((n,i)=>{const b=document.createElement("button");b.textContent=n;b.on
 FX.forEach(([v,n],i)=>{const b=document.createElement("button");b.textContent=n;b.onclick=()=>api("/api/effect?value="+v);$("effects").append(b)});
 ["Off (never)"].concat(IN.map((n,i)=>"Input "+(i+1)+": "+n)).forEach((n,i)=>{const o=document.createElement("option");o.value=i;o.textContent=n;$("relay").append(o)});
 $("relay").onchange=async e=>{try{st=await (await fetch("/api/config?relayInput="+e.target.value,{method:"POST"})).json();render()}catch(x){}};
+async function cfg(q){try{st=await (await fetch("/api/config?"+q,{method:"POST"})).json();render()}catch(x){}}
+[[0,"Never"],[10,"10 min"],[20,"20 min"],[30,"30 min"],[60,"1 hour"],[120,"2 hours"],[240,"4 hours"]].forEach(([v,n])=>{const o=document.createElement("option");o.value=v;o.textContent=n;$("aoff").append(o)});
+$("sled").onchange=e=>cfg("standbyLed="+(e.target.checked?1:0));
+$("aoff").onchange=e=>cfg("autoOff="+e.target.value);
 $("pwr").onclick=()=>api("/api/power?on=toggle");
 $("mute").onclick=()=>api("/api/mute?on="+(st&&st.mute?0:1));
 document.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>api("/api/volume?delta="+b.dataset.d));
@@ -55,6 +61,8 @@ function render(){if(!st)return;
  $("mute").className=st.mute?"sel":"";
  [...$("inputs").children].forEach((b,i)=>b.className=st.input==i+1?"sel":"");
  [...$("effects").children].forEach((b,i)=>b.className=st.effect==i?"sel":"");
+ $("sled").checked=st.standbyLed!==false;
+ if(document.activeElement!==$("aoff")){const a=$("aoff");if(![...a.options].some(o=>o.value==st.autoOff)){const o=document.createElement("option");o.value=st.autoOff;o.textContent=st.autoOff+" min";a.append(o)}a.value=st.autoOff}
  if(document.activeElement!==$("relay"))$("relay").value=st.relayInput||0;
  $("rs").textContent=st.relayInput?(st.relay?"· on":"· off"):""}
 setInterval(()=>api("/api/state"),1500);api("/api/state");

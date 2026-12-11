@@ -65,7 +65,7 @@ Notes:
 
 ## 1. Flash the Atom
 
-**Easiest, in the browser:** open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect the Atom by USB, click Connect, and flash `firmware/bin/z906_atom_v1.5.0_full.bin` at address `0x0`.
+**Easiest, in the browser:** open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect the Atom by USB, click Connect, and flash `firmware/bin/z906_atom_v1.5.1_full.bin` at address `0x0`.
 
 **Or with Arduino IDE:** install the "esp32 by Espressif" boards (3.x), select the **M5Atom** board and **Tools → Partition Scheme → Minimal SPIFFS (1.9MB APP with OTA)**, open `firmware/z906_atom/z906_atom.ino`, and upload.
 
@@ -171,7 +171,7 @@ Protocol and pinout come from Simon Arlott's [logitech-z906](https://github.com/
 
 | LED | Meaning |
 |---|---|
-| faint steady green | everything off (standby), all fine. Turn it off with the USB command `led off` or `/api/config?standbyLed=0` |
+| faint steady green | everything off (standby), all fine. Turn it off under **Settings → Atom light** on the web page or in the app |
 | green | speakers on |
 | orange | Wi-Fi lost (only while Wi-Fi is in use) |
 | purple blink | Wi-Fi setup network open |

@@ -77,6 +77,20 @@ class SettingsActivity : Activity() {
         c.put(autoOff)
         minutesField = minutes
 
+        // Atom light
+        c.put(section("Light"))
+        val ledSwitch = android.widget.Switch(this).apply {
+            text = "Light on while in standby"
+            textSize = 16f
+            setTextColor(Ui.FG)
+            setOnClickListener { val on = isChecked; call(if (on) "Standby light on" else "Standby light off") { it.setStandbyLed(on) } }
+        }
+        c.put(ui.card(
+            ledSwitch,
+            ui.text("Off: the bridge's light is dark while the speakers are off. It still shows green when on, and warnings (red, orange).", 14f, Ui.MUTED),
+        ))
+        standbySwitch = ledSwitch
+
         // Bluetooth receiver relay
         c.put(section("Bluetooth receiver"))
         val relayCard = ui.card(
@@ -130,6 +144,7 @@ class SettingsActivity : Activity() {
 
     private var minutesField: android.widget.EditText? = null
     private var relayButton: android.widget.Button? = null
+    private var standbySwitch: android.widget.Switch? = null
 
     private fun relayLabel(input: Int) = RELAY_CHOICES.getOrElse(input) { RELAY_CHOICES[0] }
 
@@ -167,6 +182,7 @@ class SettingsActivity : Activity() {
                     }
                 }
                 if (s != null && minutesField?.text.isNullOrEmpty()) minutesField?.setText(s.autoOff.toString())
+                if (s != null) standbySwitch?.isChecked = s.standbyLed
                 if (s != null) relayButton?.text = relayLabel(s.relayInput) + if (s.relayInput > 0) (if (s.relay) "  ·  on" else "  ·  off") else ""
             }
         }
