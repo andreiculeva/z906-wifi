@@ -129,6 +129,11 @@ class Link {
   bool power() const { return (consoleActive_ && !forceOff_) || remoteHold_; }
   // An IR power press is waiting for the console to react.
   bool powerPending() const { return ir_ != IR_NONE; }
+  // The amp is powered and should be answering, but isn't. (In standby the amp
+  // doesn't answer at all: that is normal, not a fault.)
+  bool ampFault() const {
+    return ampEnable() && now_ - ampOnSinceMs_ > AMP_ANSWER_GRACE && !st_.ampResponding;
+  }
   void setIrEnabled(bool on) { irEnabled_ = on; }
   bool irEnabled() const { return irEnabled_; }
   bool consoleActive() const { return consoleActive_; }
@@ -211,6 +216,8 @@ class Link {
   int irTries_ = 0;
   bool irLastFailed_ = false;
   bool irEnabled_ = true;
+  bool ampWasEnabled_ = false;
+  uint32_t ampOnSinceMs_ = 0;
   bool irAvailable() const { return irEnabled_ && io_.irPower != nullptr; }
   void startIr(IrState s);
   void remotePowerOn();
@@ -229,6 +236,7 @@ class Link {
   static constexpr uint32_t AMP_QUIET = 5;
   static constexpr uint32_t INJECT_GAP = 4;
   static constexpr uint32_t POLL_INTERVAL = 10000;
+  static constexpr uint32_t AMP_ANSWER_GRACE = 8000;  // after power-on, before "no answer" is a fault
   static constexpr uint32_t IDLE_CHECK_INTERVAL = 60000;
   static constexpr uint32_t AMP_WAKE_DELAY = 1500;
   static constexpr uint32_t CONSOLE_LISTEN_GRACE = 3000;

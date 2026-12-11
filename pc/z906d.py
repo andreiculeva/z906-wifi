@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import serial
 import serial.tools.list_ports
 
-VERSION = "1.4.0"
+VERSION = "1.4.2"
 log = logging.getLogger("z906d")
 
 # Last log lines and auto-on status, served at /api/diag for remote troubleshooting.
@@ -373,6 +373,9 @@ class Api(BaseHTTPRequestHandler):
                     a.command(f"autooff {int(p['autoOff'])}")
                 if p.get("name"):
                     a.command(f"name {p['name']}")
+                if "standbyLed" in p:
+                    on = p["standbyLed"] in ("1", "on", "true")
+                    a.command("led " + ("on" if on else "off"))
             except Exception as e:
                 return self._send(503, {"error": f"bridge not connected: {e}"})
             return self._cmd("state")

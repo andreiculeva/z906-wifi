@@ -32,6 +32,7 @@ struct SimAmp {
   std::deque<uint8_t> out;        // bytes to send back
   int violations = 0;             // requests received while replying
   bool replying = false;
+  bool silent = false;            // in standby: hears nothing, answers nothing
 
   static void addFrame(std::deque<uint8_t>& q, uint8_t type, std::vector<uint8_t> d) {
     q.push_back(0xAA);
@@ -43,6 +44,7 @@ struct SimAmp {
   }
 
   void rx(uint8_t b) {
+    if (silent) return;
     received.push_back(b);
     if (replying && !out.empty() && out.front() != 0) violations++;
     switch (b) {
@@ -367,6 +369,24 @@ static void test_ir_power() {
   CHECK(o.link.ampEnable());
 }
 
+static void test_standby_not_a_fault() {
+  std::puts("amp silent in standby is not a fault; silent while powered is");
+  Harness h;
+  h.amp.silent = true;      // amp in standby: no answers
+  h.run(30000);
+  CHECK(!h.link.ampEnable());
+  CHECK(!h.link.ampFault());
+  int polls = 0;
+  for (auto b : h.amp.received) polls += (b == 0x34);
+  CHECK(polls == 0);        // no status polls while the amp is off
+  h.consolePinLow = true;   // console switches the amp on, but it doesn't answer
+  h.run(12000);
+  CHECK(h.link.ampFault());
+  h.amp.silent = false;     // now it answers
+  h.run(12000);
+  CHECK(!h.link.ampFault());
+}
+
 static void test_reset_idle_prefix() {
   std::puts("user commands start with reset idle when the speakers are on");
   Harness h;
@@ -473,6 +493,7 @@ int main() {
   test_power_off_while_console_on();
   test_ir_power();
   test_reset_idle_prefix();
+  test_standby_not_a_fault();
   test_input_select();
   test_auto_off();
   test_temperature();

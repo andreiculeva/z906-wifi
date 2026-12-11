@@ -361,8 +361,16 @@ void Link::tick(uint32_t now) {
     for (int& e : expected_) e = -1;
   }
 
-  // Periodic status refresh.
-  if (ops_.empty() && (refreshPending_ || now - lastPollMs_ >= POLL_INTERVAL)) {
+  // Track amp power: in standby it doesn't answer, so don't poll it then.
+  const bool en = ampEnable();
+  if (en && !ampWasEnabled_) {
+    ampOnSinceMs_ = now;
+    lastPollMs_ = now - POLL_INTERVAL + 3000;  // first status ~3 s after power-on
+  }
+  ampWasEnabled_ = en;
+
+  // Periodic status refresh (only while the amp is powered).
+  if (ops_.empty() && (refreshPending_ || (en && now - lastPollMs_ >= POLL_INTERVAL))) {
     refreshPending_ = false;
     lastPollMs_ = now;
     push(Op::READ, CMD_READ_STATUS);

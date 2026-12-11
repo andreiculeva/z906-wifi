@@ -28,7 +28,7 @@
 #include "wifi_policy.h"
 #include "z906_link.h"
 
-#define FW_VERSION "1.4.1"
+#define FW_VERSION "1.4.2"
 
 // ---- Pins (Atom Lite) -------------------------------------------------------
 // All six DE-15 signals use the Atom Lite's 2.54 mm header. The Grove port
@@ -99,7 +99,8 @@ static void openSetupNetworkNow();
 static const char* modeName(LinkMode m) {
   return m == MODE_USB ? "usb" : m == MODE_WIFI ? "wifi" : "auto";
 }
-static bool cfgIr = true;  // remote on/off via the console's IR receiver
+static bool cfgIr = true;
+static bool cfgStandbyLed = true;  // dim green while everything is off (false: LED off)  // remote on/off via the console's IR receiver
 
 // Wi-Fi.
 static z906::WifiPolicy wifiPolicy;
@@ -200,6 +201,7 @@ static void loadConfig() {
   cfgMode = static_cast<LinkMode>(prefs.getUChar("mode", MODE_AUTO));
   if (cfgMode > MODE_WIFI) cfgMode = MODE_AUTO;
   cfgIr = prefs.getBool("ir", true);
+  cfgStandbyLed = prefs.getBool("sbled", true);
   prefs.end();
 }
 
@@ -213,6 +215,7 @@ static void saveConfig() {
   prefs.remove("usb");
   prefs.putUChar("mode", cfgMode);
   prefs.putBool("ir", cfgIr);
+  prefs.putBool("sbled", cfgStandbyLed);
   prefs.end();
 }
 
@@ -277,7 +280,7 @@ static const char* decodeName(uint8_t d) {
 
 static String stateJson() {
   z906::State s;
-  bool power, console, remote, pending, busy, powerPending;
+  bool power, console, remote, pending, busy, powerPending, ampFault;
   uint32_t autoOff;
   {
     LinkLock lock;
@@ -288,26 +291,27 @@ static String stateJson() {
     pending = bridge.consoleStandbyPending();
     busy = bridge.busy();
     powerPending = bridge.powerPending();
+    ampFault = bridge.ampFault();
     autoOff = bridge.autoOffMinutes();
   }
   char buf[760];
   snprintf(buf, sizeof buf,
            "{\"power\":%s,\"console\":%s,\"remote\":%s,\"standbyPending\":%s,"
-           "\"busy\":%s,\"powerPending\":%s,\"ir\":%s,\"amp\":%s,\"valid\":%s,\"volume\":%u,\"sub\":%u,"
+           "\"busy\":%s,\"powerPending\":%s,\"ampFault\":%s,\"ir\":%s,\"amp\":%s,\"valid\":%s,\"volume\":%u,\"sub\":%u,"
            "\"center\":%u,\"rear\":%u,\"input\":%u,\"mute\":%s,\"effect\":%u,"
            "\"effects\":[%u,%u,%u,%u,%u,%u],\"decode\":\"%s\",\"autoStandby\":%s,"
-           "\"idle\":%lu,\"temps\":[%d,%d,%d],\"inputLevel\":%lu,\"autoOff\":%lu,"
+           "\"idle\":%lu,\"temps\":[%d,%d,%d],\"inputLevel\":%lu,\"autoOff\":%lu,\"standbyLed\":%s,"
            "\"rssi\":%d,\"uptime\":%lu,\"lineErrors\":[%lu,%lu,%lu],\"id\":\"%s\",\"name\":\"%s\",\"version\":\"" FW_VERSION "\"}",
            power ? "true" : "false", console ? "true" : "false",
            remote ? "true" : "false", pending ? "true" : "false",
-           busy ? "true" : "false", powerPending ? "true" : "false",
+           busy ? "true" : "false", powerPending ? "true" : "false", ampFault ? "true" : "false",
            cfgIr ? "true" : "false", s.ampResponding ? "true" : "false",
            s.statusValid ? "true" : "false", s.volume, s.sub, s.center, s.rear,
            s.input, s.mute ? "true" : "false", s.effects[s.input], s.effects[1],
            s.effects[2], s.effects[3], s.effects[4], s.effects[5], s.effects[6],
            decodeName(s.decode), s.autoStandby ? "true" : "false",
            (unsigned long)s.idleSeconds, s.temps[0], s.temps[1], s.temps[2],
-           (unsigned long)s.inputLevel, (unsigned long)autoOff,
+           (unsigned long)s.inputLevel, (unsigned long)autoOff, cfgStandbyLed ? "true" : "false",
            WiFi.isConnected() ? WiFi.RSSI() : 0, (unsigned long)(millis() / 1000),
            (unsigned long)ampLineErrors, (unsigned long)conLineErrors, (unsigned long)serialOverflows,
            deviceId.c_str(), jsonEscape(cfgName).c_str());
@@ -417,6 +421,10 @@ static void setupSpeakerApi() {
   });
   server.on("/api/config", [] {
     if (server.method() == HTTP_POST) {
+      if (server.hasArg("standbyLed")) {
+        cfgStandbyLed = argBool(server.arg("standbyLed"));
+        saveConfig();
+      }
       if (server.hasArg("autoOff")) {
         cfgAutoOff = constrain(server.arg("autoOff").toInt(), 0, 1440);
         LinkLock lock;
@@ -659,18 +667,18 @@ static void updateLed() {
   if (now - last < 100) return;
   last = now;
   const bool blink = (now / 500) % 2;
-  bool power, amp;
+  bool power, fault;
   {
     LinkLock lock;
     power = bridge.power();
-    amp = bridge.state().ampResponding;
+    fault = bridge.ampFault();
   }
   uint8_t r = 0, g = 0, b = 0;
   if (apActive) { r = blink ? 20 : 0; b = blink ? 20 : 0; }                         // purple blink: setup
-  else if (!amp) { r = blink ? 25 : 0; }                                            // red blink: amp silent
+  else if (fault) { r = blink ? 25 : 0; }                                           // red blink: amp should answer, doesn't
   else if (wifiOn && !usbLinkActive() && !WiFi.isConnected()) { r = 25; g = 8; }   // orange: no Wi-Fi
   else if (power) { g = 20; }                                                       // green: on
-  else { b = 4; }                                                                   // dim blue: standby
+  else if (cfgStandbyLed) { g = 2; }                                                // faint green: standby, all fine
   rgbLedWrite(PIN_LED, r, g, b);
 }
 
@@ -776,6 +784,14 @@ static void handleUsbCommand(String line) {
       LinkLock lock;
       bridge.setIrEnabled(cfgIr);
     }
+    Serial.println(stateJson());
+    return;
+  }
+  if (cmd == "led") {
+    // led on|off: faint green while everything is off, or LED off in standby (saved).
+    if (argLower != "on" && argLower != "off") return replyError("led on|off");
+    cfgStandbyLed = argLower == "on";
+    saveConfig();
     Serial.println(stateJson());
     return;
   }

@@ -24,7 +24,7 @@ pc/                   mini PC auto-on script + systemd unit
 
 ### USB mode setup
 
-1. Flash firmware 1.4.1 or newer (see below) and plug the Atom into the mini PC. Keep it on USB permanently; the PC powers it.
+1. Flash firmware 1.4.2 or newer (see below) and plug the Atom into the mini PC. Keep it on USB permanently; the PC powers it.
 2. On the mini PC: `pip install pyserial zeroconf`, then run `python3 pc/z906d.py --auto-on-input 3` (3 = Optical 1; leave the option out to disable auto-on). On first start it sets the Atom to auto link mode (firmware 1.4.0+; older firmware is switched to USB-only mode).
    - **Linux:** `pc/z906d.service` runs it at boot (instructions inside).
    - **Windows:** double-click `pc\windows\install.cmd` in a clone of this repository (or in the extracted installer zip). It installs Python if needed, flashes the Atom, asks for the auto-on input, adds a firewall rule and starts the controller at every logon. Log: `C:\ProgramData\Z906\z906d.log`. To update an existing install, run `pc\windows\update.cmd` (keeps the port and auto-on settings). `/api/diag` shows the last log lines and the auto-on status.
@@ -65,7 +65,7 @@ Notes:
 
 ## 1. Flash the Atom
 
-**Easiest, in the browser:** open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect the Atom by USB, click Connect, and flash `firmware/bin/z906_atom_v1.4.1_full.bin` at address `0x0`.
+**Easiest, in the browser:** open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect the Atom by USB, click Connect, and flash `firmware/bin/z906_atom_v1.4.2_full.bin` at address `0x0`.
 
 **Or with Arduino IDE:** install the "esp32 by Espressif" boards (3.x), select the **M5Atom** board and **Tools → Partition Scheme → Minimal SPIFFS (1.9MB APP with OTA)**, open `firmware/z906_atom/z906_atom.ino`, and upload.
 
@@ -166,3 +166,15 @@ Protocol and pinout come from Simon Arlott's [logitech-z906](https://github.com/
 ### Updating the Ubuntu mini PC from Windows
 
 `pc/windows/update-minipc.cmd` (double-click, or run with the SSH host as argument, default `culev`) connects to the mini PC over SSH, clones the repository there the first time, pulls the latest version, updates the controller service and flashes the Atom over USB when the repository has newer firmware (`pc/linux-update.sh`). It asks for the mini PC's password for SSH and for `sudo`.
+
+### Atom LED (firmware 1.4.2)
+
+| LED | Meaning |
+|---|---|
+| faint steady green | everything off (standby), all fine. Turn it off with the USB command `led off` or `/api/config?standbyLed=0` |
+| green | speakers on |
+| orange | Wi-Fi lost (only while Wi-Fi is in use) |
+| purple blink | Wi-Fi setup network open |
+| red blink | the amp is powered but doesn't answer (wiring, or the amp is unplugged) |
+
+The Atom no longer polls the amp while it's in standby: in standby the amp doesn't answer, which older firmware showed as a red blink.
