@@ -60,9 +60,25 @@ elif [ -n "$PORT" ]; then
     "$VENV/bin/pip" install --quiet esptool
   fi
   ET="$VENV/bin/esptool"
-  sudo chmod a+rw "$PORT"
-  $ET --chip esp32 --port "$PORT" --baud 115200 write_flash 0x10000 "$FW" \
-    && echo "FLASH OK" || echo "FLASH FAILED (the controller still gets updated)"
+  ok=0
+  for attempt in 1 2; do
+    # Re-detect: after a replug or reset the Atom can come back as another ttyUSB.
+    PORT=$(ls /dev/serial/by-id/*FTDI* /dev/serial/by-id/*0403* 2>/dev/null | head -1)
+    [ -z "$PORT" ] && PORT=$(ls /dev/ttyUSB* 2>/dev/null | head -1)
+    [ -z "$PORT" ] && { echo "Atom disappeared from USB"; break; }
+    sudo chmod a+rw "$(readlink -f "$PORT")"
+    if $ET --chip esp32 --port "$PORT" --baud 115200 write-flash 0x10000 "$FW"; then ok=1; break; fi
+    echo "-- attempt $attempt failed; retrying in 5 s"
+    sleep 5
+  done
+  if [ $ok = 1 ]; then
+    echo "FLASH OK"
+  else
+    echo "FLASH FAILED (the controller still gets updated). Last USB messages:"
+    sudo dmesg | grep -iE "usb|ftdi|ttyUSB" | tail -12
+    echo "Unplug the Atom's USB cable, wait 5 s, plug it back in and run this again."
+    echo "If the Atom is also powered from a 5 V supply, disconnect that supply first."
+  fi
 else
   echo "Atom not found on USB: skipping the firmware."
 fi
