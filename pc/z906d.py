@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import serial
 import serial.tools.list_ports
 
-VERSION = "1.4.2"
+VERSION = "1.5.0"
 log = logging.getLogger("z906d")
 
 # Last log lines and auto-on status, served at /api/diag for remote troubleshooting.
@@ -373,6 +373,8 @@ class Api(BaseHTTPRequestHandler):
                     a.command(f"autooff {int(p['autoOff'])}")
                 if p.get("name"):
                     a.command(f"name {p['name']}")
+                if "relayInput" in p:
+                    a.command(f"relay {int(p['relayInput'])}")
                 if "standbyLed" in p:
                     on = p["standbyLed"] in ("1", "on", "true")
                     a.command("led " + ("on" if on else "off"))
@@ -584,6 +586,7 @@ button.sel{background:var(--acc);color:#000}
 .row{display:flex;align-items:center;gap:10px}.row input{flex:1}
 input[type=range]{accent-color:var(--acc)}
 label{display:block;margin:8px 0 2px}
+select{width:100%;padding:10px;margin-top:8px;border-radius:10px;background:#2a313a;color:var(--fg);border:0;font-size:15px}
 </style></head><body><main>
 <h1>Logitech Z906</h1>
 <div class="card"><button id="pwr">Power</button><div class="mut" id="info" style="margin-top:8px">connecting…</div></div>
@@ -594,6 +597,7 @@ label{display:block;margin:8px 0 2px}
 <div class="card"><label>Subwoofer <b id="sv"></b></label><input id="sub" type="range" min="0" max="43" style="width:100%">
 <label>Center <b id="cv"></b></label><input id="center" type="range" min="0" max="43" style="width:100%">
 <label>Rear <b id="rv"></b></label><input id="rear" type="range" min="0" max="43" style="width:100%"></div>
+<div class="card"><label>Bluetooth receiver <b id="rs"></b></label><div class="mut">The relay (Atom G26) switches the receiver on while the speakers are on and this input is selected.</div><select id="relay"></select></div>
 </main><script>
 const IN=["5.1 3.5mm","RCA","Optical 1","Optical 2","Coax","AUX"],FX=[["3d","3D"],["21","2.1"],["41","4.1"],["none","Off"]];
 let st=null,drag=0;
@@ -601,6 +605,8 @@ const $=id=>document.getElementById(id);
 async function api(p){try{st=await (await fetch(p)).json();render()}catch(e){$("info").textContent="bridge not reachable"}}
 IN.forEach((n,i)=>{const b=document.createElement("button");b.textContent=n;b.onclick=()=>api("/api/input?value="+(i+1));$("inputs").append(b)});
 FX.forEach(([v,n],i)=>{const b=document.createElement("button");b.textContent=n;b.onclick=()=>api("/api/effect?value="+v);$("effects").append(b)});
+["Off (never)"].concat(IN.map((n,i)=>"Input "+(i+1)+": "+n)).forEach((n,i)=>{const o=document.createElement("option");o.value=i;o.textContent=n;$("relay").append(o)});
+$("relay").onchange=async e=>{try{st=await (await fetch("/api/config?relayInput="+e.target.value,{method:"POST"})).json();render()}catch(x){}};
 $("pwr").onclick=()=>api("/api/power?on=toggle");
 $("mute").onclick=()=>api("/api/mute?on="+(st&&st.mute?0:1));
 document.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>api("/api/volume?delta="+b.dataset.d));
@@ -614,7 +620,9 @@ function render(){if(!st)return;
  $("vv").textContent=st.volume;$("sv").textContent=st.sub;$("cv").textContent=st.center;$("rv").textContent=st.rear;
  $("mute").className=st.mute?"sel":"";
  [...$("inputs").children].forEach((b,i)=>b.className=st.input==i+1?"sel":"");
- [...$("effects").children].forEach((b,i)=>b.className=st.effect==i?"sel":"")}
+ [...$("effects").children].forEach((b,i)=>b.className=st.effect==i?"sel":"");
+ if(document.activeElement!==$("relay"))$("relay").value=st.relayInput||0;
+ $("rs").textContent=st.relayInput?(st.relay?"· on":"· off"):""}
 setInterval(()=>api("/api/state"),1500);api("/api/state");
 </script></body></html>"""
 

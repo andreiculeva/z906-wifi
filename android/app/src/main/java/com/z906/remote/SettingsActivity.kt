@@ -77,6 +77,17 @@ class SettingsActivity : Activity() {
         c.put(autoOff)
         minutesField = minutes
 
+        // Bluetooth receiver relay
+        c.put(section("Bluetooth receiver"))
+        val relayCard = ui.card(
+            ui.text("Relay (Atom G26)", 16f, bold = true),
+            ui.text("Switches the Bluetooth receiver on while the speakers are on and this input is selected.", 14f, Ui.MUTED),
+        )
+        val relayBtn = ui.button(relayLabel(state?.relayInput ?: 0)) { chooseRelayInput() }
+        relayCard.addView(relayBtn, ui.matchWidth(top = 10))
+        c.put(relayCard)
+        relayButton = relayBtn
+
         // Network
         c.put(section("Wi-Fi"))
         c.put(ui.card(
@@ -118,6 +129,22 @@ class SettingsActivity : Activity() {
     }
 
     private var minutesField: android.widget.EditText? = null
+    private var relayButton: android.widget.Button? = null
+
+    private fun relayLabel(input: Int) = RELAY_CHOICES.getOrElse(input) { RELAY_CHOICES[0] }
+
+    private fun chooseRelayInput() {
+        val current = state?.relayInput ?: 0
+        AlertDialog.Builder(this)
+            .setTitle("Switch the receiver on with")
+            .setSingleChoiceItems(RELAY_CHOICES, current) { d, which ->
+                d.dismiss()
+                relayButton?.text = relayLabel(which)
+                call("Saved") { it.setRelayInput(which) }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
 
     private fun load() {
         io.execute {
@@ -140,6 +167,7 @@ class SettingsActivity : Activity() {
                     }
                 }
                 if (s != null && minutesField?.text.isNullOrEmpty()) minutesField?.setText(s.autoOff.toString())
+                if (s != null) relayButton?.text = relayLabel(s.relayInput) + if (s.relayInput > 0) (if (s.relay) "  ·  on" else "  ·  off") else ""
             }
         }
     }
@@ -218,4 +246,11 @@ class SettingsActivity : Activity() {
     private fun appVersion(): String = try {
         packageManager.getPackageInfo(packageName, 0).versionName ?: ""
     } catch (_: Exception) { "" }
+
+    companion object {
+        private val RELAY_CHOICES = arrayOf(
+            "Off (never)", "Input 1: 5.1 3.5 mm", "Input 2: RCA", "Input 3: Optical 1",
+            "Input 4: Optical 2", "Input 5: Coax", "Input 6: AUX",
+        )
+    }
 }

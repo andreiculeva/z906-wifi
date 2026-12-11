@@ -28,7 +28,7 @@
 #include "wifi_policy.h"
 #include "z906_link.h"
 
-#define FW_VERSION "1.4.2"
+#define FW_VERSION "1.5.0"
 
 // ---- Pins (Atom Lite) -------------------------------------------------------
 // All six DE-15 signals use the Atom Lite's 2.54 mm header. The Grove port
@@ -41,6 +41,7 @@ static const int PIN_CON_EN = 21;     // <- console DE-15 pin 15 (low = console 
 static const int PIN_AMP_EN = 25;     // -> amp DE-15 pin 15 (open drain, low = on)
 static const int PIN_LED = 27;        // built-in SK6812 RGB LED
 static const int PIN_BUTTON = 39;     // built-in button (active low)
+static const int PIN_RELAY = 26;      // Grove yellow: relay module IN (jumper on H)
 static const int PIN_IR = 12;         // built-in IR LED (strapping pin: only driven after boot)
 // Z906 remote POWER button, NEC, sent MSB first (same value as IRremoteESP8266 sendNEC).
 static const uint32_t IR_POWER_CODE = 0x400501FE;
@@ -100,7 +101,11 @@ static const char* modeName(LinkMode m) {
   return m == MODE_USB ? "usb" : m == MODE_WIFI ? "wifi" : "auto";
 }
 static bool cfgIr = true;
-static bool cfgStandbyLed = true;  // dim green while everything is off (false: LED off)  // remote on/off via the console's IR receiver
+static bool cfgStandbyLed = true;
+// Bluetooth receiver relay: on while the speakers are on and this input is
+// selected (1-6). 0 = never.
+static uint8_t cfgRelayInput = 0;
+static bool relayOn = false;  // dim green while everything is off (false: LED off)  // remote on/off via the console's IR receiver
 
 // Wi-Fi.
 static z906::WifiPolicy wifiPolicy;
@@ -152,6 +157,34 @@ static void irBlink() {
 
 static volatile bool irBlinkRequest = false;
 
+// ---- Bluetooth receiver relay (G26) --------------------------------------------
+// Switches on 1 s after the chosen input is selected with the speakers on, and
+// off 3 s after that stops being true: stepping through the inputs on the
+// console doesn't make the relay click on and off.
+static void relayTick() {
+  static uint32_t since = 0;
+  static bool lastWant = false;
+  bool want = false;
+  if (cfgRelayInput) {
+    LinkLock lock;
+    const z906::State& st = bridge.state();
+    want = bridge.power() && st.statusValid && st.input == cfgRelayInput;
+  }
+  const uint32_t now = millis();
+  if (want != lastWant) {
+    lastWant = want;
+    since = now;
+  }
+  if (want != relayOn && now - since >= (want ? 1000u : 3000u)) {
+    relayOn = want;
+    digitalWrite(PIN_RELAY, relayOn ? HIGH : LOW);
+  }
+  if (!cfgRelayInput && relayOn) {  // setting switched off: off at once
+    relayOn = false;
+    digitalWrite(PIN_RELAY, LOW);
+  }
+}
+
 static void handleIr() {
   if (irBlinkRequest) {
     irBlinkRequest = false;
@@ -202,6 +235,8 @@ static void loadConfig() {
   if (cfgMode > MODE_WIFI) cfgMode = MODE_AUTO;
   cfgIr = prefs.getBool("ir", true);
   cfgStandbyLed = prefs.getBool("sbled", true);
+  cfgRelayInput = prefs.getUChar("relayin", 0);
+  if (cfgRelayInput > 6) cfgRelayInput = 0;
   prefs.end();
 }
 
@@ -216,6 +251,7 @@ static void saveConfig() {
   prefs.putUChar("mode", cfgMode);
   prefs.putBool("ir", cfgIr);
   prefs.putBool("sbled", cfgStandbyLed);
+  prefs.putUChar("relayin", cfgRelayInput);
   prefs.end();
 }
 
@@ -294,13 +330,13 @@ static String stateJson() {
     ampFault = bridge.ampFault();
     autoOff = bridge.autoOffMinutes();
   }
-  char buf[760];
+  char buf[960];
   snprintf(buf, sizeof buf,
            "{\"power\":%s,\"console\":%s,\"remote\":%s,\"standbyPending\":%s,"
            "\"busy\":%s,\"powerPending\":%s,\"ampFault\":%s,\"ir\":%s,\"amp\":%s,\"valid\":%s,\"volume\":%u,\"sub\":%u,"
            "\"center\":%u,\"rear\":%u,\"input\":%u,\"mute\":%s,\"effect\":%u,"
            "\"effects\":[%u,%u,%u,%u,%u,%u],\"decode\":\"%s\",\"autoStandby\":%s,"
-           "\"idle\":%lu,\"temps\":[%d,%d,%d],\"inputLevel\":%lu,\"autoOff\":%lu,\"standbyLed\":%s,"
+           "\"idle\":%lu,\"temps\":[%d,%d,%d],\"inputLevel\":%lu,\"autoOff\":%lu,\"standbyLed\":%s,\"relay\":%s,\"relayInput\":%u,"
            "\"rssi\":%d,\"uptime\":%lu,\"lineErrors\":[%lu,%lu,%lu],\"id\":\"%s\",\"name\":\"%s\",\"version\":\"" FW_VERSION "\"}",
            power ? "true" : "false", console ? "true" : "false",
            remote ? "true" : "false", pending ? "true" : "false",
@@ -311,7 +347,7 @@ static String stateJson() {
            s.effects[2], s.effects[3], s.effects[4], s.effects[5], s.effects[6],
            decodeName(s.decode), s.autoStandby ? "true" : "false",
            (unsigned long)s.idleSeconds, s.temps[0], s.temps[1], s.temps[2],
-           (unsigned long)s.inputLevel, (unsigned long)autoOff, cfgStandbyLed ? "true" : "false",
+           (unsigned long)s.inputLevel, (unsigned long)autoOff, cfgStandbyLed ? "true" : "false", relayOn ? "true" : "false", (unsigned)cfgRelayInput,
            WiFi.isConnected() ? WiFi.RSSI() : 0, (unsigned long)(millis() / 1000),
            (unsigned long)ampLineErrors, (unsigned long)conLineErrors, (unsigned long)serialOverflows,
            deviceId.c_str(), jsonEscape(cfgName).c_str());
@@ -421,6 +457,10 @@ static void setupSpeakerApi() {
   });
   server.on("/api/config", [] {
     if (server.method() == HTTP_POST) {
+      if (server.hasArg("relayInput")) {
+        cfgRelayInput = constrain(server.arg("relayInput").toInt(), 0, 6);
+        saveConfig();
+      }
       if (server.hasArg("standbyLed")) {
         cfgStandbyLed = argBool(server.arg("standbyLed"));
         saveConfig();
@@ -787,6 +827,15 @@ static void handleUsbCommand(String line) {
     Serial.println(stateJson());
     return;
   }
+  if (cmd == "relay") {
+    // relay N: switch the Bluetooth receiver relay with input N (1-6), 0 = never (saved).
+    const int n = arg.toInt();
+    if (arg.isEmpty() || n < 0 || n > 6) return replyError("relay 0-6 (0 = off)");
+    cfgRelayInput = n;
+    saveConfig();
+    Serial.println(stateJson());
+    return;
+  }
   if (cmd == "led") {
     // led on|off: faint green while everything is off, or LED off in standby (saved).
     if (argLower != "on" && argLower != "off") return replyError("led on|off");
@@ -931,6 +980,8 @@ static void modeTick() {
 void setup() {
   Serial.begin(115200);
   pinMode(PIN_AMP_EN, INPUT);          // released until the link decides
+  digitalWrite(PIN_RELAY, LOW);        // relay (BT receiver) off until decided
+  pinMode(PIN_RELAY, OUTPUT);
   pinMode(PIN_CON_EN, INPUT_PULLUP);
   pinMode(PIN_BUTTON, INPUT);
   rgbLedWrite(PIN_LED, 0, 0, 10);
@@ -983,6 +1034,7 @@ void loop() {
     server.handleClient();
   }
   handleIr();
+  relayTick();
   handleButton();
   handleUsbSerial();
   updateLed();
