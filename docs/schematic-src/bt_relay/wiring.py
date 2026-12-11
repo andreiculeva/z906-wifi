@@ -109,7 +109,7 @@ def draw(path):
     # ---------------- ESP32 (right), Grove pins on its left side
     AX0, AX1, AY0, AY1 = 21.2, 25.6, 7.0, 12.6
     box(ax, AX0, AY0, AX1, AY1, '#f5f5f5')
-    T(ax, 23.6, 11.9, 'ESP32\n(Atom Lite)', ha='center', va='center', fontsize=12, fontweight='bold')
+    T(ax, 23.6, 11.9, 'ESP32', ha='center', va='center', fontsize=12, fontweight='bold')
     T(ax, 23.6, 10.55, 'Grove port\n(HY2.0-4P)', ha='center', va='center', fontsize=9, color=GREY)
     T(ax, 23.4, 7.55, 'USB-C: see sheet 2', ha='center', va='center', fontsize=8.5, color=GREY)
     gp = [('G26', YEL, yIN), ('G32', WHITE, 9.75), ('5V', RED, 9.1), ('GND', BLACK, 8.45)]

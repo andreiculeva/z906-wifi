@@ -23,7 +23,7 @@ def draw(path, channel=1):
 
         # ---------------- ESP32 box
         d += elm.Rect(corner1=(-4.6, -0.6), corner2=(-1.0, 10.2), lw=1.6).at((0, 0))
-        T(d, (-2.8, 6.8), 'ESP32\n(Atom Lite)', ha='center', size=12)
+        T(d, (-2.8, 6.8), 'ESP32', ha='center', size=12)
         T(d, (-2.8, 5.4), '(Grove port:\nG26 · G32 · 5V · GND)', ha='center', size=9, color=GREY)
         pins = {'5V': RAIL, gpio: 4.0, 'GND': 0.6}
         for name, y in pins.items():

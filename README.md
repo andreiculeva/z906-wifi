@@ -2,7 +2,7 @@
 
 **📱 [Download the Android app (z906-remote.apk)](https://github.com/andreiculeva/z906-wifi/releases/download/latest/z906-remote.apk)** · always the newest build · **⚙️ [ESP32 firmware](firmware/bin)**
 
-Wi-Fi control for the Logitech Z906 that keeps the original console. An ESP32 board (built and tested on an M5Stack Atom Lite) sits between the console cable and the subwoofer, relays their conversation, and adds:
+Wi-Fi control for the Logitech Z906 that keeps the original console. An ESP32 board sits between the console cable and the subwoofer, relays their conversation, and adds:
 
 - power on/off, volume, mute, input, effect, and sub/center/rear levels over Wi-Fi
 - an Android app with a setup wizard, a Quick Settings tile, and automatic reconnection
@@ -69,7 +69,7 @@ Notes:
 
 **Easiest, in the browser:** open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect the ESP32 by USB, click Connect, and flash `firmware/bin/z906_esp32_v1.5.2_full.bin` at address `0x0`.
 
-**Or with Arduino IDE:** install the "esp32 by Espressif" boards (3.x), select the **M5Atom** board and **Tools → Partition Scheme → Minimal SPIFFS (1.9MB APP with OTA)**, open `firmware/z906_esp32/z906_esp32.ino`, and upload.
+**Or with Arduino IDE:** install the "esp32 by Espressif" boards (3.x), select the **ESP32 Dev Module** board with **Tools → Flash Mode → DIO**, **Flash Frequency → 80MHz** and **Partition Scheme → Minimal SPIFFS (1.9MB APP with OTA)**, open `firmware/z906_esp32/z906_esp32.ino`, and upload.
 
 **Later updates over Wi-Fi (firmware 1.2.0 or newer):** open `http://<bridge-ip>/update` in any browser on your network and upload `firmware/bin/z906_esp32_vX.Y.Z_ota.bin`. The speakers keep working; the bridge restarts when done. Arduino IDE's network port also works (password `z906`).
 

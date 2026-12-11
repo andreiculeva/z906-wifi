@@ -23,7 +23,7 @@ def wire(pts, color, lw=2.4, ls='-', label=None, lx=None, ly=None, lc=None, ha='
 
 # Blocks
 box(0.3, 8.2, 3.6, 2.2, 'USB charger', '5 V, ≥ 2 A\n(isolated, branded)')
-box(6.0, 7.2, 4.0, 4.2, 'ESP32\n(Atom Lite)', 'bridge firmware')
+box(6.0, 7.2, 4.0, 4.2, 'ESP32', 'bridge firmware')
 box(12.6, 7.4, 4.2, 3.8, 'Switch board', 'Q1, Q2, R1–R3\n(perfboard)')
 box(19.0, 8.2, 3.0, 2.2, 'J1', 'USB-A female\nbreakout')
 box(23.4, 8.0, 3.3, 2.6, 'Bluetooth\nreceiver 1', '5 V USB powered')

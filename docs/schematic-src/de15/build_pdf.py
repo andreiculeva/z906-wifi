@@ -37,7 +37,7 @@ def build(out):
 
     # ------------------------------------------------------------ Sheet 1
     s.append(Paragraph('DE-15 adapter wiring', H1))
-    s.append(Paragraph('How the Z906 console cable, the two DE-15 breakouts and the M5Stack Atom Lite are wired. '
+    s.append(Paragraph('How the Z906 console cable, the two DE-15 breakouts and the ESP32 are wired. '
                        'The adapter sits between the subwoofer\'s console port and the console cable. '
                        'Most pins pass straight through; the ESP32 intercepts only the serial link (pins 12, 13) and the '
                        'power-on signal (pin 15).', SUB))
@@ -129,7 +129,7 @@ def build(out):
         ['Qty', 'Part', 'Notes'],
         ['1', 'DE-15 (VGA) <b>male</b> breakout with screw terminals', 'Search "VGA male breakout terminal board"'],
         ['1', 'DE-15 (VGA) <b>female</b> breakout with screw terminals', 'Search "VGA female breakout terminal board"'],
-        ['1', 'M5Stack Atom Lite', 'With the z906_esp32 firmware (repository, firmware/bin)'],
+        ['1', 'ESP32 board', 'With the z906_esp32 firmware (repository, firmware/bin)'],
         ['7', '2.54 mm female jumper wires', 'For G19, G21, G22, G23, G25, G33 and GND on the ESP32 header'],
         ['~2 m', 'Hook-up wire, 0.14–0.25 mm² (AWG 26–24), several colours', 'Bootlace ferrules help in screw terminals'],
         ['1', '5 V / ≥ 2 A USB charger + USB-C cable', 'Isolated, branded; shared with the Bluetooth switch board'],

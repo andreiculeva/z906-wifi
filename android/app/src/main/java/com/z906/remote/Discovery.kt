@@ -14,7 +14,6 @@ import java.net.InetAddress
 import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
 /**
@@ -35,7 +34,7 @@ class Discovery(context: Context) {
 
     private val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
     private val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-    private var scanStop: AtomicBoolean? = null
+    private var scanStop: StopFlag? = null
     private val main = Handler(Looper.getMainLooper())
     private val resolveQueue = ArrayDeque<NsdServiceInfo>()
     private var resolving = false
@@ -87,7 +86,7 @@ class Discovery(context: Context) {
 
     private fun startScan() {
         val prefix = subnetPrefix() ?: return
-        val stop = AtomicBoolean(false)
+        val stop = StopFlag()
         scanStop = stop
         val want = wantId
         Thread {
@@ -198,5 +197,17 @@ class Discovery(context: Context) {
         val cb = callback
         callback = null
         cb?.invoke(result)
+    }
+}
+
+/** Thread-safe stop flag shared by the scan workers. */
+private class StopFlag {
+    private var value = false
+    @Synchronized fun get() = value
+    @Synchronized fun set(v: Boolean) { value = v }
+    @Synchronized fun compareAndSet(expect: Boolean, update: Boolean): Boolean {
+        if (value != expect) return false
+        value = update
+        return true
     }
 }

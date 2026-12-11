@@ -22,7 +22,7 @@ def draw(path):
 
         # ---- ESP32
         d += elm.Rect(corner1=(-4.2, -0.2), corner2=(-1.0, 8.4), lw=1.6).at((0, 0))
-        T(d, (-2.6, 7.3), 'ESP32\n(Atom Lite)', ha='center', size=12)
+        T(d, (-2.6, 7.3), 'ESP32', ha='center', size=12)
         T(d, (-2.6, 3.6), 'Grove port\n(G32 pin)', ha='center', size=9, color=GREY)
         T(d, (-1.2, YS), 'G32', ha='right', size=11)
         T(d, (-1.2, YG), 'GND', ha='right', size=11)

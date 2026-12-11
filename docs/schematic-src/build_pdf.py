@@ -102,7 +102,7 @@ def build(out):
 
     # ---------------------------------------------------------------- Sheet 1
     s.append(Paragraph('Bluetooth receiver power switch', H1))
-    s.append(Paragraph('Electrical scheme for the Z906 Wi-Fi bridge (M5Stack Atom Lite). '
+    s.append(Paragraph('Electrical scheme for the Z906 Wi-Fi bridge (ESP32). '
                        'The ESP32 switches the 5 V supply of one or two USB-powered Bluetooth receivers, '
                        'so a receiver only runs while its Z906 input is selected.', SUB))
     s.append(Paragraph('Sheet 1 — System overview', H2))
@@ -177,7 +177,7 @@ def build(out):
         ['C1', '1 (shared)', 'Electrolytic capacitor', '470 µF, ≥ 10 V', 'Mind the polarity'],
         ['J1', '1', 'USB-A female breakout', 'with screw terminals or pads', 'The receiver plugs in with its own cable'],
         ['—', '1', 'USB charger', '5 V, ≥ 2 A, isolated', 'Branded (Anker, Samsung, Apple…)'],
-        ['—', '1', 'Grove (HY2.0-4P) to 2.54 mm jumper cable', 'M5Stack Grove2Dupont or similar', 'Connects the ESP32\'s Grove port (G26, G32, 5V, GND)'],
+        ['—', '1', 'Grove (HY2.0-4P) to 2.54 mm jumper cable', 'Grove to Dupont cable', 'Connects the ESP32\'s Grove port (G26, G32, 5V, GND)'],
         ['—', '1', 'Perfboard + wire', 'about 5 × 7 cm; 0.25–0.5 mm² wire', 'Red = +5V, black = GND, yellow = G26, orange = G32'],
     ]
     s.append(table(bom, [14 * mm, 18 * mm, 52 * mm, 72 * mm, W - 156 * mm]))

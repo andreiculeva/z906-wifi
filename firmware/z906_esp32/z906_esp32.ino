@@ -1,4 +1,4 @@
-// Logitech Z906 Wi-Fi bridge for the M5Stack Atom Lite (ESP32-PICO-D4).
+// Logitech Z906 Wi-Fi bridge for an ESP32 board.
 //
 // The ESP32 sits between the original control console and the subwoofer:
 //   * relays the console <-> amplifier serial link (console keeps working)
@@ -8,7 +8,7 @@
 //   * opens its own "Z906-Setup-XXXX" network whenever it has no working
 //     Wi-Fi, so the app can (re)configure it
 //
-// Board: "M5Atom", Arduino-ESP32 core 3.x, Tools > Partition Scheme:
+// Board: "ESP32 Dev Module", Arduino-ESP32 core 3.x, Flash Mode DIO, 80 MHz, Partition Scheme:
 // "Minimal SPIFFS (1.9MB APP with OTA)". Updates over Wi-Fi need its two app slots.
 // See README.md for wiring.
 

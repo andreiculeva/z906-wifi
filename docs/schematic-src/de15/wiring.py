@@ -81,7 +81,7 @@ ax.add_patch(Circle((gx, y6), 0.09, fc=BLK, zorder=6))
 AX0, AX1, AY0, AY1 = 3.9, 19.5, -1.9, 0.9
 ax.add_patch(FancyBboxPatch((AX0, AY0), AX1 - AX0, AY1 - AY0, boxstyle='round,pad=0.02,rounding_size=0.3',
                             fc='#fff8e1', ec='#f57f17', lw=2))
-ax.text((AX0 + AX1) / 2, -0.45, 'M5Stack Atom Lite', ha='center', fontsize=13, weight='bold')
+ax.text((AX0 + AX1) / 2, -0.45, 'ESP32', ha='center', fontsize=13, weight='bold')
 ax.text((AX0 + AX1) / 2, -1.15, 'All six signals on the 2.54 mm header · firmware 1.1.2 or newer',
         ha='center', fontsize=9, color='#5d4037')
 

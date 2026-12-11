@@ -91,7 +91,7 @@ def build(out):
     s.append(Paragraph('Grove port, testing and firmware', H1))
     s.append(Spacer(1, 3))
     grove = [
-        ['Grove pin', 'Wire colour (M5Stack cable)', 'ESP32 signal', 'Goes to'],
+        ['Grove pin', 'Wire colour (Grove cable)', 'ESP32 signal', 'Goes to'],
         ['1', 'black', 'GND', 'J2 (common GND)'],
         ['2', 'red', '5V', 'J1 (common +5 V)'],
         ['3', 'yellow', 'G26', 'relay IN'],
