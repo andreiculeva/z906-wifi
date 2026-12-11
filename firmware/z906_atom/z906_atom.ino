@@ -28,7 +28,7 @@
 #include "wifi_policy.h"
 #include "z906_link.h"
 
-#define FW_VERSION "1.4.0"
+#define FW_VERSION "1.4.1"
 
 // ---- Pins (Atom Lite) -------------------------------------------------------
 // All six DE-15 signals use the Atom Lite's 2.54 mm header. The Grove port
@@ -82,6 +82,9 @@ static uint32_t cfgAutoOff = 30;
 enum LinkMode : uint8_t { MODE_AUTO = 0, MODE_USB = 1, MODE_WIFI = 2 };
 static LinkMode cfgMode = MODE_AUTO;
 static bool wifiOn = false;            // radio, web server and mDNS running
+// Serial line errors (framing/parity/break) per port, and buffer overflows:
+// noise on the wires to the amp or console shows up here.
+static volatile uint32_t ampLineErrors = 0, conLineErrors = 0, serialOverflows = 0;
 static bool wifiInitDone = false;
 static uint32_t lastUsbCmdMs = 0;      // last command received over USB
 static uint32_t usbCmdCount = 0;       // commands since the USB link (re)appeared
@@ -294,7 +297,7 @@ static String stateJson() {
            "\"center\":%u,\"rear\":%u,\"input\":%u,\"mute\":%s,\"effect\":%u,"
            "\"effects\":[%u,%u,%u,%u,%u,%u],\"decode\":\"%s\",\"autoStandby\":%s,"
            "\"idle\":%lu,\"temps\":[%d,%d,%d],\"inputLevel\":%lu,\"autoOff\":%lu,"
-           "\"rssi\":%d,\"uptime\":%lu,\"id\":\"%s\",\"name\":\"%s\",\"version\":\"" FW_VERSION "\"}",
+           "\"rssi\":%d,\"uptime\":%lu,\"lineErrors\":[%lu,%lu,%lu],\"id\":\"%s\",\"name\":\"%s\",\"version\":\"" FW_VERSION "\"}",
            power ? "true" : "false", console ? "true" : "false",
            remote ? "true" : "false", pending ? "true" : "false",
            busy ? "true" : "false", powerPending ? "true" : "false",
@@ -306,6 +309,7 @@ static String stateJson() {
            (unsigned long)s.idleSeconds, s.temps[0], s.temps[1], s.temps[2],
            (unsigned long)s.inputLevel, (unsigned long)autoOff,
            WiFi.isConnected() ? WiFi.RSSI() : 0, (unsigned long)(millis() / 1000),
+           (unsigned long)ampLineErrors, (unsigned long)conLineErrors, (unsigned long)serialOverflows,
            deviceId.c_str(), jsonEscape(cfgName).c_str());
   return String(buf);
 }
@@ -857,6 +861,9 @@ static void startWifi() {
   apActive = false;
   WiFi.setHostname(cfgName.c_str());
   WiFi.mode(WIFI_STA);
+  // No modem sleep: with it the radio only wakes at the router's beacon
+  // interval, which adds up to ~1 s to every request from the app.
+  WiFi.setSleep(false);
   server.begin();
   ArduinoOTA.setHostname(cfgName.c_str());
   ArduinoOTA.begin();
@@ -916,6 +923,14 @@ void setup() {
   conSerial.setRxBufferSize(1024);
   ampSerial.begin(BAUD, SERIAL_8O1, PIN_AMP_RX, PIN_AMP_TX);
   conSerial.begin(BAUD, SERIAL_8O1, PIN_CON_RX, PIN_CON_TX);
+  ampSerial.onReceiveError([](hardwareSerial_error_t e) {
+    if (e == UART_FIFO_OVF_ERROR || e == UART_BUFFER_FULL_ERROR) serialOverflows++;
+    else if (e != UART_NO_ERROR) ampLineErrors++;
+  });
+  conSerial.onReceiveError([](hardwareSerial_error_t e) {
+    if (e == UART_FIFO_OVF_ERROR || e == UART_BUFFER_FULL_ERROR) serialOverflows++;
+    else if (e != UART_NO_ERROR) conLineErrors++;
+  });
 
   loadConfig();
   bridge.setAutoOffMinutes(cfgAutoOff);
