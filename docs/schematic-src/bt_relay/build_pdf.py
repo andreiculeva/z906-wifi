@@ -17,7 +17,7 @@ def footer(canvas, doc):
     canvas.saveState()
     canvas.setFont('DV', 7.5)
     canvas.setFillColor(MUTED)
-    canvas.drawString(MARGIN, 8 * mm, 'Z906 Wi-Fi bridge · Bluetooth receiver on a relay (Atom G26) · rev. 1.1 · 11 Dec 2026')
+    canvas.drawString(MARGIN, 8 * mm, 'Z906 Wi-Fi bridge · Bluetooth receiver on a relay (Atom G26) · rev. 1.2 (receiver on its own charger) · 11 Dec 2026')
     canvas.drawRightString(PAGE[0] - MARGIN, 8 * mm, f'Sheet {doc.page} of {SHEETS}')
     canvas.setStrokeColor(LINE)
     canvas.line(MARGIN, 11 * mm, PAGE[0] - MARGIN, 11 * mm)
@@ -39,10 +39,10 @@ def build(out):
 
     # ---------------- Sheet 1
     s.append(Paragraph('Bluetooth receiver switched by a relay: wiring', H1))
-    s.append(Paragraph('One 5 V supply feeds the Atom, the relay and the Bluetooth receiver. All +5 V points are joined '
-                       '(J1), all GND points are joined (J2). The Atom switches the relay with G26; the relay '
-                       'switches the receiver\'s +5 V. Terminal order as on your board (left: NO, COM, NC · '
-                       'right: IN, DC−, DC+).', SUB))
+    s.append(Paragraph('The 5 V supply feeds the Atom and the relay (J1 = common +5 V, J2 = common GND). The Bluetooth '
+                       'receiver keeps <b>its own USB charger</b>: the relay\'s contacts switch that charger\'s +5 V, so '
+                       'the receiver has no electrical connection to the Atom side: no ground loop, no Wi-Fi noise in '
+                       'the audio. Terminal order as on your board (left: NO, COM, NC · right: IN, DC−, DC+).', SUB))
     s.append(img(os.path.join(here, 'bt_relay_wiring.png'), W))
     s.append(PageBreak())
 
@@ -58,9 +58,9 @@ def build(out):
         ['5', 'Atom Grove <b>G26</b> (yellow)', 'Relay <b>IN</b>', 'yellow', '3.3 V signal: high = receiver on'],
         ['6', 'J1', 'Relay <b>DC+</b>', 'red', 'powers the relay coil'],
         ['7', 'J2', 'Relay <b>DC−</b>', 'black', ''],
-        ['8', 'J1', 'Relay <b>COM</b>', 'red', 'a short link DC+ → COM on the board works too'],
+        ['8', 'Receiver charger <b>+5 V</b> (red)', 'Relay <b>COM</b>', 'red', 'the receiver\'s own USB charger, <b>not</b> J1'],
         ['9', 'Relay <b>NO</b>', 'Receiver <b>+5 V</b>', 'red', 'switched +5 V'],
-        ['10', 'J2', 'Receiver <b>GND</b>', 'black', ''],
+        ['10', 'Receiver charger <b>GND</b> (black)', 'Receiver <b>GND</b>', 'black', '<b>not</b> to J2: keep the receiver separate'],
         ['—', 'Relay <b>NC</b>', '—', '—', 'not used'],
         ['—', 'Atom Grove <b>G32</b> (white)', '—', '—', 'not used (spare); insulate the wire end'],
     ]
@@ -80,8 +80,9 @@ def build(out):
             'Or leave wire #3 off while it is on USB: USB powers the Atom; keep wire #4 (GND) connected.'], w3,
             color=RED, bg=colors.HexColor('#fdecea')),
         note_box('Current (5 V supply)', [
-            'Atom 0.1 A, up to 0.4 A in Wi-Fi bursts · relay coil 0.08 A · receiver 0.15 A.',
-            'Total: about 0.65 A peak → a <b>1 A</b> supply works; <b>2 A</b> gives comfortable margin.',
+            'Main 5 V supply: Atom 0.1 A (up to 0.4 A in Wi-Fi bursts) + relay coil 0.08 A → about 0.5 A peak; '
+            '<b>1 A</b> or more is fine.',
+            'The receiver (0.15 A) runs from its own charger.',
             'Joins: lever connectors (e.g. WAGO 221), a screw terminal strip, or soldered and heat-shrunk.'], w3),
     ], [w3 + 5, w3 + 5, w3]))
     s.append(PageBreak())
@@ -107,13 +108,13 @@ def build(out):
     s.append(Spacer(1, 6))
     tests = [
         ['Test', 'How', 'Expected'],
-        ['1. Power', 'Supply on, receiver not yet connected.',
+        ['1. Power', 'Main supply on, receiver charger unplugged.',
          'Atom LED lights; relay board PWR LED on; relay LED off, no click.'],
         ['2. Relay by hand', 'Disconnect G26 from IN. Touch IN briefly to J1 (+5 V), then release.',
          'Click on, relay LED on; click off when released. (With jumper on H.)'],
         ['3. Switched output', 'Multimeter between NO and GND while doing test 2.',
          '0 V released, 5 V while IN is high.'],
-        ['4. Receiver', 'Connect the receiver (#9, #10), reconnect G26 → IN.',
+        ['4. Receiver', 'Plug in the receiver\'s charger (#8–#10), reconnect G26 → IN.',
          'Receiver stays off until the firmware switches the relay (below).'],
     ]
     s.append(table(tests, [34 * mm, 105 * mm, W - 139 * mm]))

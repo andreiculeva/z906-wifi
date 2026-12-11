@@ -8,6 +8,8 @@ from matplotlib.patches import FancyBboxPatch, Rectangle, Circle
 
 RED, BLACK, YEL, WHITE = '#d32f2f', '#212121', '#f9a825', '#9e9e9e'
 SW = '#8e24aa'      # switched +5 V
+ISO = '#ef6c00'     # receiver's own supply +5 V
+IGND = '#5d4037'    # receiver's own supply GND
 GREEN = '#2e7d32'
 GREY = '#616161'
 LW = 3.4
@@ -68,11 +70,11 @@ def draw(path):
 
     Y5, YG = 4.6, 2.0                       # rails
     # ---------------- rails
-    wire(ax, [(7.6, Y5), (25.4, Y5)], RED, lw=6)
-    wire(ax, [(0.2, YG), (26.0, YG)], BLACK, lw=6)
-    T(ax, 13.0, Y5 - 0.55, 'common +5 V  (J1)', ha='center',
+    wire(ax, [(17.4, Y5), (25.4, Y5)], RED, lw=6)
+    wire(ax, [(17.4, YG), (26.0, YG)], BLACK, lw=6)
+    T(ax, 23.2, Y5 - 0.55, 'common +5 V  (J1)', ha='center',
       color=RED, fontweight='bold', fontsize=10)
-    T(ax, 13.0, YG - 0.62, 'common GND  (J2)', ha='center', color=BLACK, fontweight='bold', fontsize=10)
+    T(ax, 21.7, YG - 0.62, 'common GND  (J2)', ha='center', color=BLACK, fontweight='bold', fontsize=10)
 
     # ---------------- PSU (bottom right)
     box(ax, 26.0, 0.6, 30.6, 3.9, '#eceff1')
@@ -132,10 +134,20 @@ def draw(path):
     wire(ax, [(RT, yDCm), (18.7, yDCm)], BLACK)
     vhop(ax, 18.7, yDCm, YG, [Y5], BLACK)
     dot(ax, 18.7, YG, BLACK)
-    # COM -> +5V rail
-    wire(ax, [(LT, yCOM), (7.6, yCOM), (7.6, Y5)], RED)
-    dot(ax, 7.6, Y5, RED)
-    T(ax, 7.25, 6.6, 'COM → +5 V', ha='center', va='center', rotation=90, fontsize=9.5, color=RED, fontweight='bold')
+    # COM <- receiver's own charger +5 V
+    CH0, CH1 = 3.4, 5.6
+    box(ax, 1.4, CH0, 5.2, CH1, '#fff3e0', ec='#e65100')
+    T(ax, 3.3, CH0 + 1.45, "Receiver's own\nUSB charger (5 V)", ha='center', va='center', fontsize=10, fontweight='bold')
+    T(ax, 3.3, CH0 + 0.45, 'the one it used before', ha='center', va='center', fontsize=8.5, color=GREY)
+    dot(ax, 5.2, CH0 + 1.6, ISO); T(ax, 5.35, CH0 + 1.95, '+', fontsize=12, color=ISO, fontweight='bold')
+    dot(ax, 1.4, CH0 + 0.6, IGND); T(ax, 1.15, CH0 + 0.2, '−', ha='right', fontsize=13, color=IGND, fontweight='bold')
+    wire(ax, [(5.2, CH0 + 1.6), (7.6, CH0 + 1.6), (7.6, yCOM), (LT, yCOM)], ISO)
+    T(ax, 7.25, 6.9, 'charger + → COM', ha='center', va='center', rotation=90, fontsize=9.5, color=ISO, fontweight='bold')
+    # isolated area
+    ax.add_patch(FancyBboxPatch((-0.2, 2.9), 8.95, 9.0, boxstyle='round,pad=0,rounding_size=0.3', fc='none',
+                                ec='#e65100', lw=1.6, ls=(0, (5, 4)), zorder=1))
+    T(ax, 0.0, 12.55, 'Receiver circuit: own supply, joined to the rest only\nthrough the relay contacts (NO, COM)',
+      fontsize=9.5, color='#e65100', fontweight='bold')
 
     # ---------------- Receivers (left)
     def receiver(y0, label):
@@ -144,27 +156,28 @@ def draw(path):
         T(ax, 3.3, y0 + 1.1, '5 V, 150 mA', ha='center', fontsize=9, color=GREY)
         T(ax, 3.3, y0 + 0.55, 'audio → Z906 input', ha='center', fontsize=8.5, color=GREY)
         dot(ax, 5.2, y0 + 1.6, SW); T(ax, 5.35, y0 + 1.15, '+5 V', fontsize=8.5, color=SW, fontweight='bold')
-        dot(ax, 1.4, y0 + 0.5, BLACK); T(ax, 1.55, y0 + 0.08, 'GND', fontsize=8, fontweight='bold')
+        dot(ax, 1.4, y0 + 0.5, IGND); T(ax, 1.55, y0 + 0.08, 'GND', fontsize=8, fontweight='bold')
     receiver(8.8, 'BT receiver')
     # NO -> receiver (switched)
     wire(ax, [(LT, yNO), (5.2, yNO)], SW)
-    T(ax, 7.2, yNO + 0.32, 'NO → receiver +5 V', ha='center', fontsize=9, color=SW, fontweight='bold')
-    # receiver GND -> GND rail via far left
-    wire(ax, [(1.4, 9.3), (0.2, 9.3), (0.2, YG)], BLACK)
+    T(ax, 7.2, yNO + 0.32, 'NO → receiver', ha='center', fontsize=9, color=SW, fontweight='bold')
+    # receiver GND -> its own charger (NOT the common GND)
+    wire(ax, [(1.4, 9.3), (0.4, 9.3), (0.4, CH0 + 0.6), (1.4, CH0 + 0.6)], IGND)
 
     # ---------------- legend
     lx, ly = 26.4, 13.9
     T(ax, lx, ly, 'Wires', fontsize=11, fontweight='bold')
-    for i, (c, t) in enumerate([(RED, '+5 V, always on'), (SW, '+5 V switched by the relay'),
-                                 (BLACK, 'GND (common)'), (YEL, 'G26 signal (3.3 V)')]):
+    for i, (c, t) in enumerate([(RED, 'Atom side +5 V'), (BLACK, 'Atom side GND (common)'), (YEL, 'G26 signal (3.3 V)'),
+                                 (ISO, "receiver charger +5 V"), (SW, '+5 V switched by the relay'),
+                                 (IGND, "receiver charger GND")]):
         y = ly - 0.6 - i * 0.55
         wire(ax, [(lx, y), (lx + 1.0, y)], c, lw=4.5)
         T(ax, lx + 1.25, y, t, va='center', fontsize=9.5)
-    dot(ax, lx + 0.15, ly - 3.05, '#9e9e9e'); T(ax, lx + 0.45, ly - 3.05, 'joined', va='center', fontsize=9, color=GREY)
+    dot(ax, lx + 0.15, ly - 4.25, '#9e9e9e'); T(ax, lx + 0.45, ly - 4.25, 'joined', va='center', fontsize=9, color=GREY)
     th = np.linspace(0, np.pi, 20)
-    ax.plot([lx + 1.75, lx + 2.35], [ly - 3.05, ly - 3.05], color=GREY, lw=2, zorder=3)
-    ax.plot([lx + 2.05 + 0.18 * np.sin(t) for t in th], [ly - 3.05 - 0.18 * np.cos(t) for t in th], color=GREY, lw=2, zorder=3)
-    T(ax, lx + 2.6, ly - 3.05, 'hop: crossing, not joined', va='center', fontsize=9, color=GREY)
+    ax.plot([lx + 1.75, lx + 2.35], [ly - 4.25, ly - 4.25], color=GREY, lw=2, zorder=3)
+    ax.plot([lx + 2.05 + 0.18 * np.sin(t) for t in th], [ly - 4.25 - 0.18 * np.cos(t) for t in th], color=GREY, lw=2, zorder=3)
+    T(ax, lx + 2.6, ly - 4.25, 'hop: crossing, not joined', va='center', fontsize=9, color=GREY)
     fig.savefig(path, bbox_inches='tight', pad_inches=0.08)
 
 
