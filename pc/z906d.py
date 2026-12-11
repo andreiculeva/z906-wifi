@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import serial
 import serial.tools.list_ports
 
-VERSION = "1.3.2"
+VERSION = "1.4.0"
 log = logging.getLogger("z906d")
 
 # Last log lines and auto-on status, served at /api/diag for remote troubleshooting.
@@ -51,6 +51,14 @@ INPUT_NAMES = {1: "5.1 3.5mm", 2: "RCA", 3: "Optical 1", 4: "Optical 2", 5: "Coa
 # ---------------------------------------------------------------------------
 # Atom over USB
 # ---------------------------------------------------------------------------
+def version_tuple(v):
+    """'1.4.0' -> (1, 4, 0); anything unparsable -> (0,)."""
+    try:
+        return tuple(int(x) for x in str(v).split("."))
+    except ValueError:
+        return (0,)
+
+
 class AtomLink:
     """Line protocol to the Atom: one command per line, one JSON line back."""
 
@@ -165,7 +173,15 @@ class AtomLink:
                     self.open()
                     time.sleep(0.3)
                     info = self.command("info")
-                    if info.get("mode") != "usb" and not self.keep_wifi:
+                    mode = info.get("mode")
+                    if version_tuple(info.get("version")) >= (1, 4, 0):
+                        # 1.4+: "auto" uses USB while we talk to it and falls back to
+                        # Wi-Fi by itself if this PC goes away. Applied live, no restart.
+                        want = "wifi" if self.keep_wifi else "auto"
+                        if mode != want:
+                            log.info("setting the Atom's link mode to %s", want)
+                            self.command(f"mode {want}")
+                    elif mode != "usb" and not self.keep_wifi:
                         log.info("switching the Atom to USB mode (Wi-Fi off); it restarts once")
                         self.command("mode usb")
                         time.sleep(4)
@@ -509,7 +525,7 @@ def main():
                     help="switch on when this PC plays audio; also select this input (0 = don't change input)")
     ap.add_argument("--card", type=int, help="Linux: only watch this ALSA card (see aplay -l)")
     ap.add_argument("--threshold", type=float, default=0.001, help="Windows: peak level counted as sound")
-    ap.add_argument("--keep-wifi", action="store_true", help="don't switch the Atom to USB mode")
+    ap.add_argument("--keep-wifi", action="store_true", help="keep the Atom's Wi-Fi on while it is connected here")
     ap.add_argument("--no-mdns", action="store_true", help="don't announce on the network")
     ap.add_argument("--log-file", help="write the log to this file (rotated at 1 MB) instead of the console")
     ap.add_argument("-v", "--verbose", action="store_true")

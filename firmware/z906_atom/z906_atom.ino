@@ -28,7 +28,7 @@
 #include "wifi_policy.h"
 #include "z906_link.h"
 
-#define FW_VERSION "1.3.3"
+#define FW_VERSION "1.4.0"
 
 // ---- Pins (Atom Lite) -------------------------------------------------------
 // All six DE-15 signals use the Atom Lite's 2.54 mm header. The Grove port
@@ -76,7 +76,26 @@ static DNSServer dns;
 static String cfgSsid, cfgPass, cfgName;
 static uint32_t cfgAutoOff = 30;
 // USB mode: Wi-Fi off, controlled over USB serial by the mini PC service (pc/z906d.py).
-static bool usbMode = false;
+// Link mode (saved):
+//   auto: USB while a controller (mini PC) is talking over USB, Wi-Fi otherwise.
+//   usb:  USB only, Wi-Fi always off.   wifi: Wi-Fi always on.
+enum LinkMode : uint8_t { MODE_AUTO = 0, MODE_USB = 1, MODE_WIFI = 2 };
+static LinkMode cfgMode = MODE_AUTO;
+static bool wifiOn = false;            // radio, web server and mDNS running
+static bool wifiInitDone = false;
+static uint32_t lastUsbCmdMs = 0;      // last command received over USB
+static uint32_t usbCmdCount = 0;       // commands since the USB link (re)appeared
+static uint32_t wifiForcedUntil = 0;   // keep Wi-Fi on (setup network) even with USB
+static const uint32_t USB_BOOT_WAIT = 8000;   // after boot, wait this long for USB before Wi-Fi
+static const uint32_t USB_TIMEOUT = 15000;    // controller polls every second
+static const uint32_t USB_MIN_CMDS = 2;       // a real controller, not line noise
+static bool usbLinkActive() {
+  return usbCmdCount >= USB_MIN_CMDS && lastUsbCmdMs && millis() - lastUsbCmdMs < USB_TIMEOUT;
+}
+static void openSetupNetworkNow();
+static const char* modeName(LinkMode m) {
+  return m == MODE_USB ? "usb" : m == MODE_WIFI ? "wifi" : "auto";
+}
 static bool cfgIr = true;  // remote on/off via the console's IR receiver
 
 // Wi-Fi.
@@ -174,7 +193,9 @@ static void loadConfig() {
   cfgPass = prefs.getString("pass", "");
   cfgName = prefs.getString("name", "z906");
   cfgAutoOff = prefs.getUInt("autooff", 30);
-  usbMode = prefs.getBool("usb", false);
+  // 1.3.x stored "usb" (true = USB only). From 1.4.0 the default is auto.
+  cfgMode = static_cast<LinkMode>(prefs.getUChar("mode", MODE_AUTO));
+  if (cfgMode > MODE_WIFI) cfgMode = MODE_AUTO;
   cfgIr = prefs.getBool("ir", true);
   prefs.end();
 }
@@ -186,7 +207,8 @@ static void saveConfig() {
   prefs.remove("token");  // API keys were removed in 1.2.0
   prefs.putString("name", cfgName);
   prefs.putUInt("autooff", cfgAutoOff);
-  prefs.putBool("usb", usbMode);
+  prefs.remove("usb");
+  prefs.putUChar("mode", cfgMode);
   prefs.putBool("ir", cfgIr);
   prefs.end();
 }
@@ -289,8 +311,10 @@ static String stateJson() {
 }
 
 static String infoJson() {
-  String j = "{\"id\":\"" + deviceId + "\",\"mode\":\"" + (usbMode ? "usb" : "wifi") +
-             "\",\"name\":\"" + jsonEscape(cfgName) +
+  String j = "{\"id\":\"" + deviceId + "\",\"mode\":\"" + modeName(cfgMode) +
+             "\",\"link\":\"" + (usbLinkActive() ? "usb" : wifiOn ? "wifi" : "none") +
+             "\",\"wifi\":" + (wifiOn ? "true" : "false") +
+             ",\"name\":\"" + jsonEscape(cfgName) +
              "\",\"version\":\"" FW_VERSION "\",\"ssid\":\"" + jsonEscape(cfgSsid) +
              "\",\"connected\":" + (WiFi.isConnected() ? "true" : "false") +
              ",\"ip\":\"" + (WiFi.isConnected() ? WiFi.localIP().toString() : String("")) +
@@ -640,7 +664,7 @@ static void updateLed() {
   uint8_t r = 0, g = 0, b = 0;
   if (apActive) { r = blink ? 20 : 0; b = blink ? 20 : 0; }                         // purple blink: setup
   else if (!amp) { r = blink ? 25 : 0; }                                            // red blink: amp silent
-  else if (!usbMode && !WiFi.isConnected()) { r = 25; g = 8; }                      // orange: no Wi-Fi
+  else if (wifiOn && !usbLinkActive() && !WiFi.isConnected()) { r = 25; g = 8; }   // orange: no Wi-Fi
   else if (power) { g = 20; }                                                       // green: on
   else { b = 4; }                                                                   // dim blue: standby
   rgbLedWrite(PIN_LED, r, g, b);
@@ -665,14 +689,13 @@ static void handleButton() {
       LinkLock lock;
       bridge.togglePower();
     } else if (held >= 5000 && held <= 15000) {
-      if (usbMode) {  // back to Wi-Fi mode, with its setup network
-        usbMode = false;
+      // Setup network for 10 min, even while USB is in use. USB-only mode
+      // goes back to auto, so Wi-Fi is available again afterwards.
+      if (cfgMode == MODE_USB) {
+        cfgMode = MODE_AUTO;
         saveConfig();
-        restartPending = true;
-        restartAt = now + 300;
-      } else {
-        wifiPolicy.openSetupNetwork(now);
       }
+      openSetupNetworkNow();
     }
   }
   wasDown = down;
@@ -696,6 +719,11 @@ static bool isStep(const String& v) { return v.startsWith("+") || v.startsWith("
 static void handleUsbCommand(String line) {
   line.trim();
   if (line.isEmpty()) return;
+  // A controller is talking to us over USB.
+  const uint32_t now = millis();
+  if (!lastUsbCmdMs || now - lastUsbCmdMs >= USB_TIMEOUT) usbCmdCount = 0;
+  lastUsbCmdMs = now ? now : 1;
+  if (usbCmdCount < 1000000) usbCmdCount++;
   const int sp = line.indexOf(' ');
   String cmd = sp < 0 ? line : line.substring(0, sp);
   String arg = sp < 0 ? "" : line.substring(sp + 1);
@@ -711,14 +739,12 @@ static void handleUsbCommand(String line) {
     return;
   }
   if (cmd == "mode") {
-    if (argLower != "usb" && argLower != "wifi") return replyError("mode must be usb or wifi");
-    const bool want = argLower == "usb";
-    if (want != usbMode) {
-      usbMode = want;
-      saveConfig();
-      restartPending = true;  // apply on a clean boot
-      restartAt = millis() + 500;
-    }
+    // Applied live by modeTick(), no restart: a restart would briefly cut the amp.
+    if (argLower == "auto") cfgMode = MODE_AUTO;
+    else if (argLower == "usb") cfgMode = MODE_USB;
+    else if (argLower == "wifi") cfgMode = MODE_WIFI;
+    else return replyError("mode must be auto, usb or wifi");
+    saveConfig();
     Serial.println(infoJson());
     return;
   }
@@ -726,7 +752,7 @@ static void handleUsbCommand(String line) {
     if (arg.isEmpty()) return replyError("name required");
     cfgName = sanitizeName(arg);
     saveConfig();
-    if (!usbMode) applyHostname();
+    if (wifiOn) applyHostname();
     Serial.println(infoJson());
     return;
   }
@@ -750,8 +776,8 @@ static void handleUsbCommand(String line) {
     return;
   }
   if (cmd == "setup") {
-    if (usbMode) return replyError("setup network is not available in usb mode");
-    wifiPolicy.openSetupNetwork(millis());
+    if (cfgMode == MODE_USB) return replyError("setup network is not available in usb mode");
+    openSetupNetworkNow();
     Serial.println(infoJson());
     return;
   }
@@ -813,6 +839,71 @@ static void handleUsbSerial() {
   }
 }
 
+// ---- Link mode: Wi-Fi on/off at runtime --------------------------------------
+static void startWifi() {
+  if (wifiOn) return;
+  if (!wifiInitDone) {
+    WiFi.persistent(false);
+    WiFi.onEvent(onWifiEvent);
+    setupPages();
+    setupSpeakerApi();
+    setupWifiApi();
+    setupFirmwareUpdate();
+    ArduinoOTA.setPassword("z906");
+    ArduinoOTA.setMdnsEnabled(false);  // mDNS is managed in applyHostname()
+    wifiInitDone = true;
+  }
+  wifiPolicy = z906::WifiPolicy();  // fresh state machine
+  apActive = false;
+  WiFi.setHostname(cfgName.c_str());
+  WiFi.mode(WIFI_STA);
+  server.begin();
+  ArduinoOTA.setHostname(cfgName.c_str());
+  ArduinoOTA.begin();
+  applyHostname();
+  wifiOn = true;
+  Serial.println("Wi-Fi on");
+}
+
+static void stopWifi() {
+  if (!wifiOn) return;
+  wifiOn = false;
+  if (apActive) {
+    dns.stop();
+    apActive = false;
+  }
+  server.stop();
+  ArduinoOTA.end();
+  MDNS.end();
+  WiFi.disconnect(true, false);
+  WiFi.mode(WIFI_OFF);
+  Serial.println("Wi-Fi off (controller on USB)");
+}
+
+static void openSetupNetworkNow() {
+  wifiForcedUntil = millis() + z906::WifiPolicy::FORCED_AP_TIME;
+  startWifi();
+  wifiPolicy.openSetupNetwork(millis());
+}
+
+static void modeTick() {
+  const uint32_t now = millis();
+  const bool forced = wifiForcedUntil && static_cast<int32_t>(wifiForcedUntil - now) > 0;
+  if (!forced) wifiForcedUntil = 0;
+  bool want;
+  switch (cfgMode) {
+    case MODE_USB:  want = false; break;
+    case MODE_WIFI: want = true; break;
+    default:
+      // Auto: Wi-Fi off while a controller talks over USB; on otherwise, once
+      // a controller has had a few seconds to show up after boot.
+      want = !usbLinkActive() && now > USB_BOOT_WAIT;
+      break;
+  }
+  if (forced) want = true;
+  if (want) startWifi(); else stopWifi();
+}
+
 // ---- Setup / loop ----------------------------------------------------------
 void setup() {
   Serial.begin(115200);
@@ -845,36 +936,16 @@ void setup() {
   deviceId = id;
   apSsid = "Z906-Setup-" + deviceId.substring(2);
 
-  if (usbMode) {
-    // Controlled by the mini PC over USB: no radio at all.
-    WiFi.mode(WIFI_OFF);
-    Serial.printf("Z906 bridge %s, id %s, USB mode (Wi-Fi off)\n", FW_VERSION, deviceId.c_str());
-    return;
-  }
-
-  WiFi.persistent(false);
-  WiFi.onEvent(onWifiEvent);
-  WiFi.setHostname(cfgName.c_str());
-  WiFi.mode(WIFI_STA);
-
-  setupPages();
-  setupSpeakerApi();
-  setupWifiApi();
-  setupFirmwareUpdate();
-  server.begin();
-
-  ArduinoOTA.setHostname(cfgName.c_str());
-  ArduinoOTA.setPassword("z906");
-  ArduinoOTA.setMdnsEnabled(false);  // mDNS is managed in applyHostname()
-  ArduinoOTA.begin();
-  applyHostname();
-
-  Serial.printf("Z906 bridge %s, id %s, saved network '%s'\n", FW_VERSION,
-                deviceId.c_str(), cfgSsid.c_str());
+  // Radio starts off: modeTick() turns Wi-Fi on unless a controller shows up on
+  // USB within a few seconds (auto mode), or right away in Wi-Fi mode.
+  WiFi.mode(WIFI_OFF);
+  Serial.printf("Z906 bridge %s, id %s, link mode %s, saved network '%s'\n", FW_VERSION,
+                deviceId.c_str(), modeName(cfgMode), cfgSsid.c_str());
 }
 
 void loop() {
-  if (!usbMode) {
+  modeTick();
+  if (wifiOn) {
     wifiTick();
     if (apActive) dns.processNextRequest();
     ArduinoOTA.handle();

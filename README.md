@@ -18,13 +18,14 @@ pc/                   mini PC auto-on script + systemd unit
 
 ## Two ways to run it
 
-- **USB mode (recommended if the Atom's Wi-Fi is weak where the subwoofer is):** the Atom is plugged into the mini PC by USB and has Wi-Fi switched off. The mini PC runs `pc/z906d.py`, which serves the API and web page and announces itself on the network. The Android app talks to the mini PC. The Atom still does the time-critical relaying, so the console keeps working while the PC restarts.
+- **Auto link mode (default from firmware 1.4.0):** the Atom uses **USB** while a controller (the mini PC running `pc/z906d.py`) is talking to it, with Wi-Fi switched off to save power, and switches **Wi-Fi** on by itself when nothing talks over USB for 15 s (cable unplugged, PC off, controller stopped), or 8 s after boot. When the controller comes back, Wi-Fi goes off again. No restarts: a restart would briefly cut the amp's power line. The Android app finds whichever one is answering (it scans ports 80, 8081 and 8080). Force a mode with the USB command `mode usb` (USB only) or `mode wifi` (Wi-Fi always on); `mode auto` goes back. Holding the button 5 s opens the Wi-Fi setup network for 10 min in any mode.
+  If the Atom is powered from a separate 5 V supply **and** plugged into the PC by USB, use a USB cable with the red (+5 V) wire cut, so the two supplies don't feed each other.
 - **Wi-Fi mode:** the Atom joins your Wi-Fi itself and serves everything on its own. No PC needed.
 
 ### USB mode setup
 
-1. Flash firmware 1.3.3 or newer (see below) and plug the Atom into the mini PC. Keep it on USB permanently; the PC powers it.
-2. On the mini PC: `pip install pyserial zeroconf`, then run `python3 pc/z906d.py --auto-on-input 3` (3 = Optical 1; leave the option out to disable auto-on). On first start it switches the Atom to USB mode (Wi-Fi off; the Atom restarts once).
+1. Flash firmware 1.4.0 or newer (see below) and plug the Atom into the mini PC. Keep it on USB permanently; the PC powers it.
+2. On the mini PC: `pip install pyserial zeroconf`, then run `python3 pc/z906d.py --auto-on-input 3` (3 = Optical 1; leave the option out to disable auto-on). On first start it sets the Atom to auto link mode (firmware 1.4.0+; older firmware is switched to USB-only mode).
    - **Linux:** `pc/z906d.service` runs it at boot (instructions inside).
    - **Windows:** double-click `pc\windows\install.cmd` in a clone of this repository (or in the extracted installer zip). It installs Python if needed, flashes the Atom, asks for the auto-on input, adds a firewall rule and starts the controller at every logon. Log: `C:\ProgramData\Z906\z906d.log`. To update an existing install, run `pc\windows\update.cmd` (keeps the port and auto-on settings). `/api/diag` shows the last log lines and the auto-on status.
 3. In the app: **It's already on my Wi-Fi**. It finds the mini PC (or enter the mini PC's IP address).
@@ -64,7 +65,7 @@ Notes:
 
 ## 1. Flash the Atom
 
-**Easiest, in the browser:** open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect the Atom by USB, click Connect, and flash `firmware/bin/z906_atom_v1.3.3_full.bin` at address `0x0`.
+**Easiest, in the browser:** open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect the Atom by USB, click Connect, and flash `firmware/bin/z906_atom_v1.4.0_full.bin` at address `0x0`.
 
 **Or with Arduino IDE:** install the "esp32 by Espressif" boards (3.x), select the **M5Atom** board and **Tools → Partition Scheme → Minimal SPIFFS (1.9MB APP with OTA)**, open `firmware/z906_atom/z906_atom.ino`, and upload.
 
@@ -161,3 +162,7 @@ The full USB command set is listed under USB mode above.
 Tested without hardware: the relay against a simulated amplifier and console (13 tests, including a 10-minute randomized stress run), and the Wi-Fi logic against a simulated radio and router (9 scenarios: power cut, router replaced, wrong password, 5 GHz-only network, changing networks…). It has **not been tested on real Z906 hardware yet**, so try it on the bench first. Use `GET /api/state` (`"amp": true`) to confirm the Atom is talking to the subwoofer.
 
 Protocol and pinout come from Simon Arlott's [logitech-z906](https://github.com/nomis/logitech-z906) documentation. Thanks also to [zarpli/Logitech-Z906](https://github.com/zarpli/Logitech-Z906) and [Jupsi/logi_z906_wifi](https://github.com/Jupsi/logi_z906_wifi).
+
+### Updating the Ubuntu mini PC from Windows
+
+`pc/windows/update-minipc.cmd` (double-click, or run with the SSH host as argument, default `culev`) connects to the mini PC over SSH, clones the repository there the first time, pulls the latest version, updates the controller service and flashes the Atom over USB when the repository has newer firmware (`pc/linux-update.sh`). It asks for the mini PC's password for SSH and for `sudo`.

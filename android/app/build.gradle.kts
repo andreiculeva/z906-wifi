@@ -11,8 +11,8 @@ android {
         applicationId = "com.z906.remote"
         minSdk = 29
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.2.1"
+        versionCode = 6
+        versionName = "1.3.0"
     }
 
     // One fixed key for every build (local and CI), so a new APK always installs

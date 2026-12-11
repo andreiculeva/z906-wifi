@@ -29,6 +29,8 @@ class Discovery(context: Context) {
 
     companion object {
         const val SCAN_AFTER_MS = 3000L
+        // The Atom answers on 80; the mini PC controller on 80, 8081 or 8080.
+        val PORTS = intArrayOf(80, 8081, 8080)
     }
 
     private val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
@@ -94,14 +96,19 @@ class Discovery(context: Context) {
                 pool.execute {
                     if (stop.get()) return@execute
                     val ip = "$prefix$i"
-                    val id = probe(ip) ?: return@execute
-                    if (want == null || want == id) {
-                        if (stop.compareAndSet(false, true)) main.post { finish(Found(ip, id)) }
+                    for (port in PORTS) {
+                        if (stop.get()) return@execute
+                        val host = if (port == 80) ip else "$ip:$port"
+                        val id = probe(host) ?: continue
+                        if (id.isNotEmpty() && (want == null || want == id)) {
+                            if (stop.compareAndSet(false, true)) main.post { finish(Found(host, id)) }
+                            return@execute
+                        }
                     }
                 }
             }
             pool.shutdown()
-            pool.awaitTermination(20, TimeUnit.SECONDS)
+            pool.awaitTermination(45, TimeUnit.SECONDS)
         }.start()
     }
 
@@ -121,9 +128,9 @@ class Discovery(context: Context) {
         return null
     }
 
-    /** Returns the bridge id if a Z906 bridge answers at [ip]. */
-    private fun probe(ip: String): String? = try {
-        val conn = URL("http://$ip/api/info").openConnection() as HttpURLConnection
+    /** Returns the bridge id if a Z906 bridge answers at [host] ("ip" or "ip:port"). */
+    private fun probe(host: String): String? = try {
+        val conn = URL("http://$host/api/info").openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 700
             conn.readTimeout = 1500
