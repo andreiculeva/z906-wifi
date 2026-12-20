@@ -181,6 +181,8 @@ class MainActivity : Activity() {
         powerButton.text = if (s.power) "On  ·  tap to switch off" else "Off  ·  tap to switch on"
         powerButton.background = ui.rounded(if (s.power) Ui.GREEN else Ui.BUTTON, 16)
 
+        setControlsEnabled(s.power)
+
         val userBusy = System.currentTimeMillis() - lastTouchMs < 3000
         volumeLabel.text = "Volume  ${s.volume}"
         if (!userBusy) volumeBar.progress = s.volume
@@ -204,6 +206,16 @@ class MainActivity : Activity() {
             append("\nAuto-off after Wi-Fi power on: ")
             append(if (s.autoOff == 0) "never" else "${s.autoOff} min of silence")
         }
+    }
+
+    /** Everything except the power button only works while the speakers are on. */
+    private fun setControlsEnabled(on: Boolean) {
+        val views = listOf<View>(volumeBar, muteButton) + inputButtons + effectButtons + levelBars.values
+        for (v in views) {
+            v.isEnabled = on
+            v.alpha = if (on) 1f else 0.35f
+        }
+        listOf<View>(volumeLabel).plus(levelLabels.values).forEach { it.alpha = if (on) 1f else 0.35f }
     }
 
     private fun select(b: Button, on: Boolean) {
