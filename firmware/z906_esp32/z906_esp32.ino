@@ -28,7 +28,7 @@
 #include "wifi_policy.h"
 #include "z906_link.h"
 
-#define FW_VERSION "1.5.2"
+#define FW_VERSION "1.5.3"
 
 // ---- Pins (ESP32) -------------------------------------------------------
 // All six DE-15 signals use the ESP32's 2.54 mm header. The Grove port
@@ -714,7 +714,9 @@ static void updateLed() {
     fault = bridge.ampFault();
   }
   uint8_t r = 0, g = 0, b = 0;
-  if (apActive) { r = blink ? 20 : 0; b = blink ? 20 : 0; }                         // purple blink: setup
+  // Purple only while the setup network is the way in: once the home Wi-Fi
+  // works again it closes by itself, so show the normal state meanwhile.
+  if (apActive && !WiFi.isConnected()) { r = blink ? 20 : 0; b = blink ? 20 : 0; }  // purple blink: setup
   else if (fault) { r = blink ? 25 : 0; }                                           // red blink: amp should answer, doesn't
   else if (wifiOn && !usbLinkActive() && !WiFi.isConnected()) { r = 25; g = 8; }   // orange: no Wi-Fi
   else if (power) { g = 20; }                                                       // green: on

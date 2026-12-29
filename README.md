@@ -67,7 +67,7 @@ Notes:
 
 ## 1. Flash the ESP32
 
-**Easiest, in the browser:** open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect the ESP32 by USB, click Connect, and flash `firmware/bin/z906_esp32_v1.5.2_full.bin` at address `0x0`.
+**Easiest, in the browser:** open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect the ESP32 by USB, click Connect, and flash `firmware/bin/z906_esp32_v1.5.3_full.bin` at address `0x0`.
 
 **Or with Arduino IDE:** install the "esp32 by Espressif" boards (3.x), select the **ESP32 Dev Module** board with **Tools → Flash Mode → DIO**, **Flash Frequency → 80MHz** and **Partition Scheme → Minimal SPIFFS (1.9MB APP with OTA)**, open `firmware/z906_esp32/z906_esp32.ino`, and upload.
 
@@ -176,7 +176,7 @@ Protocol and pinout come from Simon Arlott's [logitech-z906](https://github.com/
 | faint steady green | everything off (standby), all fine. Turn it off under **Settings → ESP32 light** on the web page or in the app |
 | green | speakers on |
 | orange | Wi-Fi lost (only while Wi-Fi is in use) |
-| purple blink | Wi-Fi setup network open |
+| purple blink | no home Wi-Fi: setup network open (it keeps retrying and closes it once reconnected) |
 | red blink | the amp is powered but doesn't answer (wiring, or the amp is unplugged) |
 
 The ESP32 no longer polls the amp while it's in standby: in standby the amp doesn't answer, which older firmware showed as a red blink.

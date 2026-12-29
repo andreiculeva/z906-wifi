@@ -69,7 +69,7 @@ class WifiPolicy {
   static constexpr uint32_t RETRY_INTERVAL_BUSY = 180000;  // ...while a phone is on the setup network
   static constexpr uint32_t AP_CLOSE_DELAY = 30000;        // stable connection before closing setup
   static constexpr uint32_t AP_AFTER_SUCCESS = 90000;      // let the app read the result
-  static constexpr uint32_t AP_MAX_WITH_CLIENT = 600000;   // close even with a client after 10 min online
+  static constexpr uint32_t AP_MAX_WITH_CLIENT = 120000;   // close even with a client after 2 min online
   static constexpr uint32_t PROV_TIMEOUT = 25000;
   static constexpr uint32_t PROV_FAST_FAIL = 8000;         // password errors fail early
   static constexpr uint32_t FORCED_AP_TIME = 600000;       // button / app "setup mode"
